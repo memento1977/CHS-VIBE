@@ -24,6 +24,8 @@ import {
 } from './utils';
 import { ChessAI } from './gameLogic';
 
+type DeathReason = 'EXPLOSION' | 'ENEMY' | 'TRAP';
+
 const App: React.FC = () => {
   // Game State
   const [level, setLevel] = useState(1);
@@ -36,6 +38,7 @@ const App: React.FC = () => {
   const [isTrapsVisible, setIsTrapsVisible] = useState(false);
   const [isBlinking, setIsBlinking] = useState(false);
   const [explosions, setExplosions] = useState<Explosion[]>([]);
+  const [deathReason, setDeathReason] = useState<DeathReason | null>(null);
 
   // Entities
   const [playerPos, setPlayerPos] = useState<Position>({ x: 0, y: 0 });
@@ -45,14 +48,78 @@ const App: React.FC = () => {
   const [enemies, setEnemies] = useState<Entity[]>([]);
   const [traps, setTraps] = useState<Entity[]>([]);
   const [coins, setCoins] = useState<Entity[]>([]);
-  const [extraLives, setExtraLives] = useState<Entity[]>([]);
 
   // Refs for logic to avoid stale closures in intervals
-  const stateRef = useRef({ playerPos, targetPos, enemies, traps, coins, extraLives, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible });
-  stateRef.current = { playerPos, targetPos, enemies, traps, coins, extraLives, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible };
+  // Fix: Added 'lives' to the stateRef object to prevent the 'Property lives does not exist' error.
+  const stateRef = useRef({ playerPos, targetPos, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives });
+  stateRef.current = { playerPos, targetPos, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives };
+
+  // Helper to find a safe random position
+  const findSafePosition = useCallback((size: number, traps: Entity[], exit: Position, enemies: Entity[]): Position => {
+    let attempts = 0;
+    while (attempts < 1000) {
+      const p = {
+        x: Math.floor(Math.random() * size),
+        y: Math.floor(Math.random() * size)
+      };
+      
+      // Rule: Not on exit
+      if (isSamePos(p, exit)) { attempts++; continue; }
+      
+      // Rule: Not on trap
+      if (traps.some(t => isSamePos(t.pos, p))) { attempts++; continue; }
+      
+      // Rule: Not directly next to a chess piece (radius 1)
+      const nearEnemy = enemies.some(e => Math.abs(e.pos.x - p.x) <= 1 && Math.abs(e.pos.y - p.y) <= 1);
+      if (nearEnemy) { attempts++; continue; }
+      
+      return p;
+    }
+    // Extreme fallback
+    return { x: 0, y: 0 };
+  }, []);
+
+  // Damage handling
+  const handleDamage = useCallback((reason: DeathReason) => {
+    if (stateRef.current.status === GameStatus.DYING || stateRef.current.status === GameStatus.GAME_OVER) return;
+
+    setIsBlinking(true);
+    setTargetPos(null);
+    setDeathReason(reason);
+    setStatus(GameStatus.DYING);
+
+    setLives(prev => {
+      const next = prev - 1;
+      // Note: We don't go to GAME_OVER immediately if lives === 0, 
+      // we show the death animation first, then transition.
+      return next;
+    });
+
+    // 3-second death animation pause
+    setTimeout(() => {
+      setIsBlinking(false);
+      setDeathReason(null);
+
+      if (stateRef.current.lives <= 0) {
+        setStatus(GameStatus.GAME_OVER);
+      } else {
+        const newSafePos = findSafePosition(
+          stateRef.current.gridSize,
+          stateRef.current.traps,
+          stateRef.current.exitPos,
+          stateRef.current.enemies
+        );
+        
+        setPlayerPos(newSafePos);
+        setStatus(GameStatus.INITIALIZING);
+        setCountdown(5);
+        setExplosions([]);
+      }
+    }, 3000);
+  }, [findSafePosition]);
 
   // Trigger Explosion logic
-  const triggerExplosion = useCallback((pos: Position, radius: number) => {
+  const triggerExplosion = useCallback((pos: Position, radius: number, isCausedByPlayerStepping: boolean = false) => {
     const explosionId = generateID();
     const newExplosion: Explosion = { id: explosionId, pos, radius, tickCreated: stateRef.current.tick };
     setExplosions(prev => [...prev, newExplosion]);
@@ -66,7 +133,7 @@ const App: React.FC = () => {
 
     // Does it kill player?
     if (killsEntity(stateRef.current.playerPos)) {
-      handleDamage();
+      handleDamage(isCausedByPlayerStepping ? 'TRAP' : 'EXPLOSION');
     }
 
     // Does it kill enemies?
@@ -76,32 +143,7 @@ const App: React.FC = () => {
     setTimeout(() => {
       setExplosions(prev => prev.filter(exp => exp.id !== explosionId));
     }, 400);
-  }, []);
-
-  // Damage handling
-  const handleDamage = useCallback(() => {
-    setIsBlinking(true);
-    setTargetPos(null); // Stop moving on damage
-    
-    setLives(prev => {
-      const next = prev - 1;
-      if (next <= 0) {
-        setStatus(GameStatus.GAME_OVER);
-        return 0;
-      } else {
-        // Reset player to start, restart countdown and analysis phase
-        setPlayerPos(stateRef.current.startPos);
-        setStatus(GameStatus.INITIALIZING);
-        setCountdown(5);
-        setExplosions([]); // Clear active explosions on reset
-        return next;
-      }
-    });
-    
-    setTimeout(() => {
-      setIsBlinking(false);
-    }, RESET_DELAY_MS);
-  }, []);
+  }, [handleDamage]);
 
   // Initialize Level
   const initLevel = useCallback((lvl: number) => {
@@ -111,23 +153,16 @@ const App: React.FC = () => {
     setStatus(GameStatus.INITIALIZING);
     setExplosions([]);
     setTargetPos(null);
+    setDeathReason(null);
     
-    let sPos = getRandomBorderPosition(size);
     let ePos = getRandomBorderPosition(size);
-    while (getManhattanDistance(sPos, ePos) < 8) {
-      ePos = getRandomBorderPosition(size);
-    }
-    
-    setStartPos(sPos);
-    setPlayerPos(sPos);
     setExitPos(ePos);
 
-    // 1. Traps
     const trapCount = Math.floor(2 + lvl * 1.5);
     const newTraps: Entity[] = [];
     while (newTraps.length < trapCount) {
       const p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
-      if (getManhattanDistance(p, sPos) > 1 && !isSamePos(p, ePos)) {
+      if (!isSamePos(p, ePos)) {
         if (!newTraps.some(t => isSamePos(t.pos, p))) {
           newTraps.push({ 
             id: generateID(), 
@@ -140,17 +175,15 @@ const App: React.FC = () => {
     }
     setTraps(newTraps);
 
-    // Identify trap columns and exit column for Pawn logic
     const trapCols = new Set(newTraps.map(t => t.pos.x));
     const pawnSafeCols = Array.from({ length: size }, (_, i) => i)
       .filter(col => !trapCols.has(col) && col !== ePos.x);
 
-    // 2. Coins
     const coinCount = 3 + Math.floor(lvl / 2);
     const newCoins: Entity[] = [];
     while (newCoins.length < coinCount) {
       const p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
-      if (!isSamePos(p, sPos) && !isSamePos(p, ePos) && !newTraps.some(t => isSamePos(t.pos, p))) {
+      if (!isSamePos(p, ePos) && !newTraps.some(t => isSamePos(t.pos, p))) {
         if (!newCoins.some(c => isSamePos(c.pos, p))) {
           newCoins.push({ id: generateID(), type: 'COIN', pos: p });
         }
@@ -158,7 +191,6 @@ const App: React.FC = () => {
     }
     setCoins(newCoins);
 
-    // 3. Enemies
     const enemyCount = Math.min(Math.floor(lvl / 2) + 1, 8);
     const newEnemies: Entity[] = [];
     const availableTypes = [PieceType.PAWN];
@@ -183,8 +215,7 @@ const App: React.FC = () => {
         p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
       }
 
-      if (getManhattanDistance(p, sPos) > 4 && 
-          !isSamePos(p, ePos) && 
+      if (!isSamePos(p, ePos) && 
           !newTraps.some(t => isSamePos(t.pos, p)) &&
           !newEnemies.some(e => isSamePos(e.pos, p))) {
         newEnemies.push({ 
@@ -200,7 +231,11 @@ const App: React.FC = () => {
       }
     }
     setEnemies(newEnemies);
-  }, []);
+
+    const sPos = findSafePosition(size, newTraps, ePos, newEnemies);
+    setStartPos(sPos);
+    setPlayerPos(sPos);
+  }, [findSafePosition]);
 
   useEffect(() => {
     initLevel(1);
@@ -210,7 +245,7 @@ const App: React.FC = () => {
   useEffect(() => {
     const timer = setInterval(() => {
       const currentStatus = stateRef.current.status;
-      if (currentStatus === GameStatus.GAME_OVER) return;
+      if (currentStatus === GameStatus.GAME_OVER || currentStatus === GameStatus.DYING) return;
 
       setTick(t => {
         const newTick = t + 1;
@@ -289,7 +324,7 @@ const App: React.FC = () => {
                 };
 
                 if (isSamePos(action.pos, stateRef.current.playerPos)) {
-                  handleDamage();
+                  handleDamage('ENEMY');
                 }
 
                 return movedEnemy;
@@ -316,7 +351,7 @@ const App: React.FC = () => {
     const playerTrap = traps.find(t => isSamePos(t.pos, playerPos));
     if (playerTrap) {
       setTraps(prev => prev.filter(t => t.id !== playerTrap.id));
-      triggerExplosion(playerTrap.pos, playerTrap.radius || 1);
+      triggerExplosion(playerTrap.pos, playerTrap.radius || 1, true);
       return;
     }
 
@@ -324,7 +359,7 @@ const App: React.FC = () => {
     const enemyTrap = traps.find(t => enemies.some(e => isSamePos(t.pos, e.pos)));
     if (enemyTrap) {
       setTraps(prev => prev.filter(t => t.id !== enemyTrap.id));
-      triggerExplosion(enemyTrap.pos, enemyTrap.radius || 1);
+      triggerExplosion(enemyTrap.pos, enemyTrap.radius || 1, false);
       return;
     }
 
@@ -394,6 +429,20 @@ const App: React.FC = () => {
         }
         .target-indicator {
           animation: targetPulse 1s ease-in-out infinite;
+        }
+        @keyframes deathFlash {
+          0%, 100% { opacity: 0.8; background-color: rgba(255, 0, 0, 0.4); }
+          50% { opacity: 1; background-color: rgba(0, 0, 0, 0.9); }
+        }
+        .death-overlay {
+          animation: deathFlash 0.5s step-end infinite;
+        }
+        @keyframes deathTextIn {
+          0% { transform: scale(0.5); opacity: 0; }
+          100% { transform: scale(1); opacity: 1; }
+        }
+        .death-text {
+          animation: deathTextIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
         }
       `}</style>
 
@@ -538,8 +587,25 @@ const App: React.FC = () => {
             <div className="text-white text-9xl font-black drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)] countdown-anim">
               {countdown}
             </div>
-            <div className="text-white text-2xl font-bold mt-4 uppercase tracking-widest drop-shadow-lg">
-              {lives < INITIAL_LIVES ? "EMERGENCY RE-SCAN" : "Analyze Minefield"}
+            <div className="text-white text-2xl font-bold mt-4 uppercase tracking-widest drop-shadow-lg text-center px-4">
+              {lives < INITIAL_LIVES ? "EMERGENCY SAFE SPOTTING" : "Analyze Minefield"}
+            </div>
+          </div>
+        )}
+
+        {/* Death Animation Overlay */}
+        {status === GameStatus.DYING && (
+          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center death-overlay pointer-events-none">
+            <div className="bg-red-600 text-white px-8 py-4 rounded-xl shadow-2xl death-text border-4 border-white flex flex-col items-center">
+              <span className="text-4xl font-black mb-2 uppercase tracking-tighter">System failure</span>
+              <span className="text-xl font-bold opacity-90 border-t border-red-400 pt-2 w-full text-center">
+                {deathReason === 'EXPLOSION' && "Caught in Explosion!"}
+                {deathReason === 'ENEMY' && "Captured by Enemy Piece!"}
+                {deathReason === 'TRAP' && "Triggered Hidden Mine!"}
+              </span>
+            </div>
+            <div className="mt-8 text-white font-mono animate-pulse text-lg">
+              Re-materializing in safe sector...
             </div>
           </div>
         )}
@@ -576,7 +642,7 @@ const App: React.FC = () => {
         <span className="flex items-center gap-1 text-[10px] md:text-sm">
           <span className="px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-blue-300 font-bold">CLICK / TAP</span> 
           <span className="mx-1">any field to navigate</span>
-          <span className="mx-2 font-bold text-red-400">Survival Protocol: 5s Freeze on Damage</span>
+          <span className="mx-2 font-bold text-red-400">Randomized Safe Spawning Active!</span>
         </span>
       </div>
     </div>
