@@ -8,6 +8,15 @@ export const TRAP_CYCLE_MS = 10000; // 10 seconds total cycle
 export const TRAP_VISIBLE_MS = 2000; // 2 seconds visible
 export const RESET_DELAY_MS = 1000;
 
+// Movement Contingents
+export const INITIAL_CONTINGENTS = {
+  ortho: 25,
+  diag: 20,
+  knight: 10
+};
+export const MAX_CONTINGENT = 50;
+export const FUEL_RECHARGE_AMOUNT = 10;
+
 // Standard interval is 1 second (10 ticks * 100ms)
 export const PLAYER_SPEED = 10; 
 
@@ -29,7 +38,10 @@ export const COLORS = {
   TRAP: 'bg-red-600',
   COIN: 'bg-yellow-400',
   EXTRA_LIFE: 'bg-pink-500',
-  ENEMY: 'bg-purple-600'
+  ENEMY: 'bg-purple-600',
+  FUEL_ORTHO: 'bg-emerald-500',
+  FUEL_DIAG: 'bg-sky-500',
+  FUEL_KNIGHT: 'bg-indigo-500'
 };
 
 export const PIECE_SYMBOLS_BLACK: Record<PieceType, string> = {

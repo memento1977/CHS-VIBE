@@ -28,7 +28,7 @@ export type EntityColor = 'WHITE' | 'BLACK';
 
 export type Entity = {
   id: string;
-  type: 'PLAYER' | 'ENEMY' | 'TRAP' | 'COIN' | 'EXTRA_LIFE' | 'EXIT' | 'START';
+  type: 'PLAYER' | 'ENEMY' | 'TRAP' | 'COIN' | 'EXTRA_LIFE' | 'EXIT' | 'START' | 'FUEL_ORTHO' | 'FUEL_DIAG' | 'FUEL_KNIGHT';
   pos: Position;
   subType?: PieceType;
   color?: EntityColor;
@@ -53,3 +53,9 @@ export enum GameStatus {
   GAME_OVER = 'GAME_OVER',
   RESETTING = 'RESETTING'
 }
+
+export type Contingents = {
+  ortho: number;
+  diag: number;
+  knight: number;
+};
