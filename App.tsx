@@ -100,7 +100,7 @@ const App: React.FC = () => {
       if (isFrozen) {
         setFreezeTime(prev => {
           const next = Math.max(0, prev - 1);
-          if (next === 0) setIsFrozen(false);
+          if (next <= 0) setIsFrozen(false);
           return next;
         });
       } else {
@@ -112,7 +112,7 @@ const App: React.FC = () => {
 
   const toggleFreeze = useCallback(() => {
     const current = stateRef.current;
-    if (current.status !== GameStatus.PLAYING || current.targetStack.length > 0) return;
+    if (current.status !== GameStatus.PLAYING) return;
     setIsFrozen(prev => {
       if (!prev && freezeTime <= 0) return prev;
       return !prev;
@@ -422,10 +422,23 @@ const App: React.FC = () => {
   // Static interaction
   useEffect(() => {
     if (status !== GameStatus.PLAYING) return;
-    const { playerPos, traps, coins, fuels, exitPos, level, slowMos } = stateRef.current;
+    const { playerPos, enemies, traps, coins, fuels, exitPos, level, slowMos } = stateRef.current;
     
-    const tAt = traps.find(t => isSamePos(t.pos, playerPos));
-    if (tAt) { setTraps(p => p.filter(t => t.id !== tAt.id)); triggerExplosion(tAt.pos, tAt.radius || 1, true); return; }
+    // Check player on trap
+    const playerTrap = traps.find(t => isSamePos(t.pos, playerPos));
+    if (playerTrap) { 
+      setTraps(p => p.filter(t => t.id !== playerTrap.id)); 
+      triggerExplosion(playerTrap.pos, playerTrap.radius || 1, true); 
+      return; 
+    }
+
+    // Check enemies on trap
+    const triggeredTrap = traps.find(t => enemies.some(e => isSamePos(e.pos, t.pos)));
+    if (triggeredTrap) {
+      setTraps(p => p.filter(t => t.id !== triggeredTrap.id));
+      triggerExplosion(triggeredTrap.pos, triggeredTrap.radius || 1, false);
+      return;
+    }
     
     if (isSamePos(playerPos, exitPos)) { triggerLevelTransition(level + 1); return; }
     
@@ -504,7 +517,12 @@ const App: React.FC = () => {
 
       if (fuelType) {
         if (contingents[fuelType] > 0) {
-          setTargetStack(prev => (prev.length >= 3 || isSamePos(playerPos, pos) || walls.some(w => isSamePos(w.pos, pos))) ? prev : [...prev, pos]);
+          setTargetStack(prev => {
+             if (prev.length >= 3 || isSamePos(playerPos, pos) || walls.some(w => isSamePos(w.pos, pos))) return prev;
+             const next = [...prev, pos];
+             if (next.length === 3) setIsFrozen(false); // Unfreeze when buffer is full
+             return next;
+          });
         } else {
           // Visual feedback for out of fuel
           setErrorCell(pos);
@@ -549,26 +567,6 @@ const App: React.FC = () => {
         @keyframes shopSlide { 
           from { transform: translateY(50px); opacity: 0; } 
           to { transform: translateY(0); opacity: 1; } 
-        }
-
-        .spawn-highlight {
-          animation: spawnPulse 1s ease-in-out infinite alternate;
-          filter: drop-shadow(0 0 10px rgba(59, 130, 246, 1));
-        }
-        @keyframes spawnPulse {
-          from { transform: scale(1.3); filter: drop-shadow(0 0 10px rgba(59, 130, 246, 0.6)); }
-          to { transform: scale(1.8); filter: drop-shadow(0 0 20px rgba(59, 130, 246, 1)); }
-        }
-
-        .entrance-highlight {
-          animation: entrancePulse 0.6s ease-in-out infinite alternate;
-          filter: drop-shadow(0 0 20px white);
-          box-shadow: inset 0 0 40px white;
-          border: 4px solid white;
-        }
-        @keyframes entrancePulse {
-          from { transform: scale(1); opacity: 0.6; }
-          to { transform: scale(1.3); opacity: 1; }
         }
 
         .exit-highlight {
@@ -645,8 +643,8 @@ const App: React.FC = () => {
           <div className="text-[10px] font-black text-white/40 uppercase tracking-widest">Chronostasis</div>
           <button 
             onClick={toggleFreeze} 
-            disabled={status !== GameStatus.PLAYING || targetStack.length > 0} 
-            className={`relative flex items-center justify-center rounded-2xl border-4 transition-all w-40 h-40 text-6xl ${isFrozen ? 'bg-blue-600 border-white scale-105' : (targetStack.length > 0 ? 'bg-slate-900 border-slate-800 opacity-50 grayscale' : 'bg-slate-800 border-slate-600')}`}
+            disabled={status !== GameStatus.PLAYING} 
+            className={`relative flex items-center justify-center rounded-2xl border-4 transition-all w-40 h-40 text-6xl ${isFrozen ? 'bg-blue-600 border-white scale-105' : 'bg-slate-800 border-slate-600'}`}
           >
             <div className="absolute bottom-0 left-0 right-0 bg-blue-400 opacity-20" style={{ height: `${(freezeTime / MAX_FREEZE_TIME) * 100}%` }} />
             <span>⏳</span><span className="absolute text-xl font-black bottom-3 right-3 text-white drop-shadow-md">{Math.ceil(freezeTime)}s</span>
@@ -675,7 +673,7 @@ const App: React.FC = () => {
                   {errorCell && isSamePos(pos, errorCell) && <div className="absolute inset-0 z-[100] border-4 border-red-500 rounded-full error-pulse pointer-events-none" />}
                   
                   {start && !wall && (
-                    <div className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ${isInitializing ? 'entrance-highlight bg-white/100 z-[85]' : 'bg-slate-400/20'}`}>
+                    <div className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ${isInitializing ? 'z-[85]' : 'bg-slate-400/20'}`}>
                        {isInitializing && <span className="text-3xl drop-shadow-xl z-[86]">🚪</span>}
                     </div>
                   )}
@@ -703,13 +701,10 @@ const App: React.FC = () => {
                   
                   {isPlayer && (
                     <span 
-                      className={`absolute inset-0 flex items-center justify-center font-bold player-anim transition-all duration-300 ${isInitializing ? 'z-[90] text-blue-400 spawn-highlight' : 'z-30 text-blue-600'}`} 
+                      className={`absolute inset-0 flex items-center justify-center font-bold player-anim transition-all duration-300 ${isInitializing ? 'z-[90] text-blue-400' : 'z-30 text-blue-600'}`} 
                       style={{ fontSize: `${50/gridSize}vh` }}
                     >
                       웃
-                      {isInitializing && (
-                        <div className="absolute inset-0 rounded-full bg-blue-400/30 animate-ping pointer-events-none" />
-                      )}
                     </span>
                   )}
                 </div>
