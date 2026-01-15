@@ -1,5 +1,5 @@
 
-import { PieceType } from './types';
+import { PieceType, Direction } from './types';
 
 export const BASE_GRID_SIZE = 8;
 export const INITIAL_LIVES = 3;
@@ -29,11 +29,31 @@ export const COLORS = {
   ENEMY: 'bg-purple-600'
 };
 
-export const PIECE_SYMBOLS: Record<PieceType, string> = {
+export const PIECE_SYMBOLS_BLACK: Record<PieceType, string> = {
   [PieceType.ROOK]: '♜',
   [PieceType.BISHOP]: '♝',
   [PieceType.QUEEN]: '♛',
   [PieceType.KNIGHT]: '♞',
   [PieceType.KING]: '♚',
   [PieceType.PAWN]: '♟'
+};
+
+export const PIECE_SYMBOLS_WHITE: Record<PieceType, string> = {
+  [PieceType.ROOK]: '♖',
+  [PieceType.BISHOP]: '♗',
+  [PieceType.QUEEN]: '♕',
+  [PieceType.KNIGHT]: '♘',
+  [PieceType.KING]: '♔',
+  [PieceType.PAWN]: '♙'
+};
+
+export const DIRECTION_ARROWS: Record<Direction, string> = {
+  [Direction.N]: '↑',
+  [Direction.S]: '↓',
+  [Direction.E]: '→',
+  [Direction.W]: '←',
+  [Direction.NE]: '↗',
+  [Direction.NW]: '↖',
+  [Direction.SE]: '↘',
+  [Direction.SW]: '↙'
 };
