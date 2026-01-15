@@ -8,15 +8,16 @@ export const TRAP_CYCLE_MS = 10000; // 10 seconds total cycle
 export const TRAP_VISIBLE_MS = 2000; // 2 seconds visible
 export const RESET_DELAY_MS = 1000;
 
-export const PLAYER_SPEED = 4; // Moves every 4 ticks (slightly faster than Pawns)
+// Standard interval is 1 second (10 ticks * 100ms)
+export const PLAYER_SPEED = 10; 
 
 export const PIECE_SPEEDS: Record<PieceType, number> = {
-  [PieceType.QUEEN]: 7,
-  [PieceType.BISHOP]: 7,
-  [PieceType.ROOK]: 7,
-  [PieceType.KNIGHT]: 5,
-  [PieceType.KING]: 5,
-  [PieceType.PAWN]: 5
+  [PieceType.QUEEN]: 7,   // Fast
+  [PieceType.BISHOP]: 8,  // Medium-Fast
+  [PieceType.ROOK]: 8,    // Medium-Fast
+  [PieceType.KNIGHT]: 10, // Standard (1 second)
+  [PieceType.KING]: 10,   // Standard (1 second)
+  [PieceType.PAWN]: 12    // Slightly slower than standard
 };
 
 export const COLORS = {
