@@ -50,7 +50,6 @@ const App: React.FC = () => {
   const [coins, setCoins] = useState<Entity[]>([]);
 
   // Refs for logic to avoid stale closures in intervals
-  // Fix: Added 'lives' to the stateRef object to prevent the 'Property lives does not exist' error.
   const stateRef = useRef({ playerPos, targetPos, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives });
   stateRef.current = { playerPos, targetPos, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives };
 
@@ -63,19 +62,13 @@ const App: React.FC = () => {
         y: Math.floor(Math.random() * size)
       };
       
-      // Rule: Not on exit
       if (isSamePos(p, exit)) { attempts++; continue; }
-      
-      // Rule: Not on trap
       if (traps.some(t => isSamePos(t.pos, p))) { attempts++; continue; }
-      
-      // Rule: Not directly next to a chess piece (radius 1)
       const nearEnemy = enemies.some(e => Math.abs(e.pos.x - p.x) <= 1 && Math.abs(e.pos.y - p.y) <= 1);
       if (nearEnemy) { attempts++; continue; }
       
       return p;
     }
-    // Extreme fallback
     return { x: 0, y: 0 };
   }, []);
 
@@ -90,12 +83,9 @@ const App: React.FC = () => {
 
     setLives(prev => {
       const next = prev - 1;
-      // Note: We don't go to GAME_OVER immediately if lives === 0, 
-      // we show the death animation first, then transition.
       return next;
     });
 
-    // 3-second death animation pause
     setTimeout(() => {
       setIsBlinking(false);
       setDeathReason(null);
@@ -124,22 +114,18 @@ const App: React.FC = () => {
     const newExplosion: Explosion = { id: explosionId, pos, radius, tickCreated: stateRef.current.tick };
     setExplosions(prev => [...prev, newExplosion]);
 
-    // Check what dies
     const killsEntity = (entityPos: Position) => {
       const dx = Math.abs(entityPos.x - pos.x);
       const dy = Math.abs(entityPos.y - pos.y);
       return dx <= radius && dy <= radius;
     };
 
-    // Does it kill player?
     if (killsEntity(stateRef.current.playerPos)) {
       handleDamage(isCausedByPlayerStepping ? 'TRAP' : 'EXPLOSION');
     }
 
-    // Does it kill enemies?
     setEnemies(prev => prev.filter(e => !killsEntity(e.pos)));
 
-    // Cleanup explosion after 4 ticks
     setTimeout(() => {
       setExplosions(prev => prev.filter(exp => exp.id !== explosionId));
     }, 400);
@@ -403,6 +389,21 @@ const App: React.FC = () => {
         .player-anim {
           animation: idleFloat 1.5s ease-in-out infinite;
         }
+        @keyframes preparingToMove {
+          0%, 100% { transform: translate(0,0); }
+          25% { transform: translate(-1px, 1px); }
+          75% { transform: translate(1px, -1px); }
+        }
+        .preparing-move {
+          animation: preparingToMove 0.1s linear infinite;
+        }
+        @keyframes aggroPulse {
+          0%, 100% { box-shadow: inset 0 0 10px rgba(255, 0, 0, 0.4); }
+          50% { box-shadow: inset 0 0 20px rgba(255, 0, 0, 0.8); }
+        }
+        .aggro-pulse {
+          animation: aggroPulse 0.5s ease-in-out infinite;
+        }
         .grid-cell {
           min-width: 0;
           min-height: 0;
@@ -492,11 +493,15 @@ const App: React.FC = () => {
             const trap = traps.find(t => isSamePos(t.pos, pos));
             const coin = coins.find(c => isSamePos(c.pos, pos));
 
+            // Enemy visual logic
+            const isPreparingToMove = enemy && (tick % (enemy.speed || 10) >= (enemy.speed || 10) - 2);
+            const hasAggro = enemy && ChessAI.checkVision(enemy, playerPos, gridSize);
+
             return (
               <div 
                 key={`${x}-${y}`}
                 onPointerDown={() => handleGridClick(pos)}
-                className={`relative grid-cell flex items-center justify-center aspect-square overflow-hidden cursor-pointer ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT}`}
+                className={`relative grid-cell flex items-center justify-center aspect-square overflow-hidden cursor-pointer ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT} ${hasAggro ? 'aggro-pulse' : ''}`}
               >
                 {isStart && <div className="absolute inset-0 bg-slate-400/20" />}
                 
@@ -528,7 +533,7 @@ const App: React.FC = () => {
                 )}
 
                 {enemy && (
-                  <div className={`absolute inset-0 flex flex-col items-center justify-center z-20 ${enemy.color === 'WHITE' ? 'text-slate-100' : 'text-slate-900'} drop-shadow-md transition-all duration-300 pointer-events-none`}>
+                  <div className={`absolute inset-0 flex flex-col items-center justify-center z-20 ${enemy.color === 'WHITE' ? 'text-slate-100' : 'text-slate-900'} drop-shadow-md transition-all duration-300 pointer-events-none ${isPreparingToMove ? 'preparing-move' : ''}`}>
                     <span style={{ fontSize: `${40/gridSize}vh` }}>
                       {enemy.color === 'WHITE' ? PIECE_SYMBOLS_WHITE[enemy.subType!] : PIECE_SYMBOLS_BLACK[enemy.subType!]}
                     </span>
