@@ -167,7 +167,7 @@ const App: React.FC = () => {
         setCountdown(5);
         setExplosions([]);
       }
-    }, 3000);
+    }, 3000); // 3 seconds total death blink
   }, [findSafePosition]);
 
   // Trigger Explosion logic
@@ -189,7 +189,7 @@ const App: React.FC = () => {
     setEnemies(prev => prev.filter(e => !killsEntity(e.pos)));
     setTimeout(() => {
       setExplosions(prev => prev.filter(exp => exp.id !== explosionId));
-    }, 400);
+    }, 3000); // Explosion stays visible for 3 seconds
   }, [handleDamage]);
 
   // Initialize Level
@@ -316,6 +316,8 @@ const App: React.FC = () => {
           const frozen = stateRef.current.isFrozen;
           const cyclePosition = (newTick * TICK_RATE_MS) % TRAP_CYCLE_MS;
           const trapVisibility = cyclePosition < TRAP_VISIBLE_MS;
+          
+          // Update trap visibility state only when not frozen
           if (!frozen) setIsTrapsVisible(trapVisibility);
 
           // Player Movement
@@ -428,8 +430,11 @@ const App: React.FC = () => {
                 let updatedEnemy = { ...enemy, canSeePlayer: canSee };
 
                 if (newTick % (enemy.speed || 10) === 0) {
-                  const trapPositions = trapVisibility ? stateRef.current.traps.map(trap => trap.pos) : [];
-                  const forbidden = [stateRef.current.exitPos, ...trapPositions, ...otherEnemyPos, ...wallPositions];
+                  // Enemies can see traps ONLY when they are visible to the player
+                  const trapsAreCurrentlyVisible = stateRef.current.isTrapsVisible;
+                  const trapForbidden = trapsAreCurrentlyVisible ? stateRef.current.traps.map(t => t.pos) : [];
+                  
+                  const forbidden = [stateRef.current.exitPos, ...otherEnemyPos, ...wallPositions, ...trapForbidden];
                   
                   const action = ChessAI.getNextAction(updatedEnemy, stateRef.current.playerPos, stateRef.current.gridSize, forbidden);
                   
@@ -460,14 +465,24 @@ const App: React.FC = () => {
 
   // Trap and Item Collision
   useEffect(() => {
-    const { playerPos, traps, coins, fuels, status, exitPos, isFrozen } = stateRef.current;
+    const { playerPos, traps, coins, fuels, status, exitPos, enemies } = stateRef.current;
     if (status !== GameStatus.PLAYING) return;
 
+    // Check player trap collision
     const playerTrap = traps.find(t => isSamePos(t.pos, playerPos));
     if (playerTrap) {
       setTraps(prev => prev.filter(t => t.id !== playerTrap.id));
       triggerExplosion(playerTrap.pos, playerTrap.radius || 1, true);
       return;
+    }
+
+    // Check enemy trap collision
+    for (const enemy of enemies) {
+      const enemyTrap = traps.find(t => isSamePos(t.pos, enemy.pos));
+      if (enemyTrap) {
+        setTraps(prev => prev.filter(t => t.id !== enemyTrap.id));
+        triggerExplosion(enemyTrap.pos, enemyTrap.radius || 1, false);
+      }
     }
 
     if (isSamePos(playerPos, exitPos)) {
@@ -579,8 +594,8 @@ const App: React.FC = () => {
         .player-anim { animation: idleFloat 1.5s ease-in-out infinite; }
         @keyframes idleFloat { 0%, 100% { transform: scale(1.1); } 50% { transform: scale(1.3); } }
         .grid-cell { min-width: 0; min-height: 0; touch-action: none; }
-        .explosion-overlay { animation: explosionBurst 0.4s ease-out forwards; background: radial-gradient(circle, rgba(255,100,0,0.9) 0%, rgba(255,0,0,0.4) 60%, transparent 100%); }
-        @keyframes explosionBurst { 0% { transform: scale(0); opacity: 1; } 100% { transform: scale(1); opacity: 0; } }
+        .explosion-overlay { animation: explosionBurst 3s ease-out forwards; background: radial-gradient(circle, rgba(255,100,0,0.9) 0%, rgba(255,0,0,0.4) 60%, transparent 100%); }
+        @keyframes explosionBurst { 0% { transform: scale(0); opacity: 1; } 5% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.1); opacity: 0; } }
         .target-indicator { animation: targetPulse 1.2s ease-in-out infinite; }
         @keyframes targetPulse { 0%, 100% { opacity: 0.4; transform: scale(0.6); } 50% { opacity: 0.8; transform: scale(0.9); } }
         .fuel-bar { transition: width 0.3s ease-out; }
@@ -723,7 +738,8 @@ const App: React.FC = () => {
                     <div className={`absolute inset-0 flex items-center justify-center z-10 pointer-events-none rounded-full border-2 border-dashed ${stackIdx === 0 ? 'bg-blue-500/30 border-blue-400 target-indicator' : 'border-blue-400/40 opacity-40'}`} />
                   )}
 
-                  {trap && !wall && (isTrapsVisible || isFrozen) && <span className="text-red-600 font-black animate-pulse z-10" style={{ fontSize: `${30/gridSize}vh` }}>⚠️</span>}
+                  {/* Strictly hide traps during freeze as requested */}
+                  {trap && !wall && isTrapsVisible && !isFrozen && <span className="text-red-600 font-black animate-pulse z-10" style={{ fontSize: `${30/gridSize}vh` }}>⚠️</span>}
                   
                   {coin && !wall && <span className="text-yellow-500 animate-bounce" style={{ fontSize: `${25/gridSize}vh` }}>●</span>}
 
