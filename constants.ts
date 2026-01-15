@@ -44,7 +44,8 @@ export const COLORS = {
   FUEL_ORTHO: 'bg-emerald-500',
   FUEL_DIAG: 'bg-sky-500',
   FUEL_KNIGHT: 'bg-indigo-500',
-  WALL: 'bg-slate-700'
+  WALL: 'bg-slate-700',
+  SLOW_MO: 'bg-violet-400'
 };
 
 export const PIECE_SYMBOLS_BLACK: Record<PieceType, string> = {

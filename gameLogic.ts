@@ -39,11 +39,7 @@ export class ChessAI {
         }
       }
 
-      // Wandering for Pawn: Chance to stay still or move forward
-      if (Math.random() < 0.4) {
-        return { pos: currentPos, orientation: currentOrientation };
-      }
-
+      // No longer staying still. Forward movement is mandatory for pawns.
       const forwardPos = { x: currentPos.x, y: nextY };
       const isOutOfBounds = forwardPos.y < 0 || forwardPos.y >= gridSize;
       const isBlocked = forbidden.some(f => isSamePos(f, forwardPos));
@@ -52,6 +48,7 @@ export class ChessAI {
         return { pos: forwardPos, orientation: enemy.color === 'WHITE' ? Direction.N : Direction.S };
       }
       
+      // If blocked or at edge, keep orientation but stay (pawn reached end or is obstructed)
       return { pos: currentPos, orientation: currentOrientation };
     }
 
@@ -59,12 +56,15 @@ export class ChessAI {
     const legalMoves = this.getLegalMoves(enemy, gridSize, forbidden);
 
     if (canSeePlayer) {
-      // Chase logic: move towards player using heuristic
+      // RAGE-MODUS: move towards player using heuristic
       let bestMove = currentPos;
       let minDist = getManhattanDistance(currentPos, target);
 
       for (const m of legalMoves) {
         const d = getManhattanDistance(m, target);
+        // Prioritize moves that land on the player
+        if (isSamePos(m, target)) return { pos: m, orientation: this.getDirectionBetween(currentPos, m) || currentOrientation };
+        
         if (d < minDist) {
           minDist = d;
           bestMove = m;
@@ -75,13 +75,16 @@ export class ChessAI {
       return { pos: bestMove, orientation: newDir };
     }
 
-    // Wandering / Random movement if player is NOT seen
-    const wanderRoll = Math.random();
-    if (wanderRoll < 0.3) {
-      return { pos: currentPos, orientation: currentOrientation }; // Stay still
-    }
-
+    // Wandering: NO STAYING STILL.
     if (legalMoves.length > 0) {
+      // Try to maintain current direction if possible (pseudo-momentum)
+      const forwardMove = legalMoves.find(m => this.getDirectionBetween(currentPos, m) === currentOrientation);
+      
+      // 70% chance to continue straight if possible, otherwise pick random
+      if (forwardMove && Math.random() < 0.7) {
+        return { pos: forwardMove, orientation: currentOrientation };
+      }
+
       const randomMove = legalMoves[Math.floor(Math.random() * legalMoves.length)];
       const moveDir = this.getDirectionBetween(currentPos, randomMove) || currentOrientation;
       return { pos: randomMove, orientation: moveDir };
@@ -97,6 +100,8 @@ export class ChessAI {
 
     if (dx === 0) return dy > 0 ? Direction.S : Direction.N;
     if (dy === 0) return dx > 0 ? Direction.E : Direction.W;
+    
+    // Exact Diagonals
     if (Math.abs(dx) === Math.abs(dy)) {
       if (dx > 0 && dy > 0) return Direction.SE;
       if (dx > 0 && dy < 0) return Direction.NE;
@@ -104,6 +109,7 @@ export class ChessAI {
       if (dx < 0 && dy < 0) return Direction.NW;
     }
     
+    // Knights and other multi-steppers return primary axis
     if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? Direction.E : Direction.W;
     return dy > 0 ? Direction.S : Direction.N;
   }
@@ -151,10 +157,8 @@ export class ChessAI {
         const moveDir = enemy.color === 'WHITE' ? -1 : 1;
         const fwd = { x: pos.x, y: pos.y + moveDir };
         if (fwd.y >= 0 && fwd.y < size) moves.push(fwd);
-        const sL = { x: pos.x - 1, y: pos.y + moveDir };
-        const sR = { x: pos.x + 1, y: pos.y + moveDir };
-        if (sL.x >= 0 && sL.y >= 0 && sL.y < size) moves.push(sL);
-        if (sR.x < size && sR.y >= 0 && sR.y < size) moves.push(sR);
+        // Pawns can move diagonally only for attacking in standard chess, 
+        // but for our survival game we allow diagonal wandering if they get stuck or see player.
         break;
     }
     return moves.filter(m => !isForbidden(m));
@@ -165,6 +169,9 @@ export class ChessAI {
     const dy = Math.sign(pos2.y - pos1.y);
     let curX = pos1.x + dx;
     let curY = pos1.y + dy;
+
+    // Safety check for non-linear lines (should not happen with filtered inputs)
+    if (dx !== 0 && dy !== 0 && Math.abs(pos2.x - pos1.x) !== Math.abs(pos2.y - pos1.y)) return true;
 
     while (curX !== pos2.x || curY !== pos2.y) {
       if (obstacles.some(o => o.x === curX && o.y === curY)) return false;
@@ -183,18 +190,15 @@ export class ChessAI {
     const absDy = Math.abs(dy);
 
     if (type === PieceType.KNIGHT) {
-      // Knight sees within Manhattan distance 3
       return getManhattanDistance(pos, target) <= 3;
     }
 
     if (type === PieceType.KING) {
-      // King sees adjacent
       return absDx <= 1 && absDy <= 1;
     }
 
     if (type === PieceType.PAWN) {
       const pawnMoveDir = enemy.color === 'WHITE' ? -1 : 1;
-      // Sees 1 ahead and 1 diagonal attack fields
       return (dx === 0 && dy === pawnMoveDir) || (absDx === 1 && dy === pawnMoveDir);
     }
 
@@ -210,7 +214,6 @@ export class ChessAI {
 
     if (!isLineMatch) return false;
 
-    // Check path for obstacles (walls and other enemies)
     return this.isPathClear(pos, target, obstacles);
   }
 }
