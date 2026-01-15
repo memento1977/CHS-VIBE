@@ -5,9 +5,9 @@ export const getManhattanDistance = (p1: Position, p2: Position): number => {
   return Math.abs(p1.x - p2.x) + Math.abs(p1.y - p2.y);
 };
 
-export const getRandomBorderPosition = (gridSize: number): Position => {
-  const side = Math.floor(Math.random() * 4);
-  const offset = Math.floor(Math.random() * gridSize);
+export const getRandomBorderPosition = (gridSize: number, random: () => number): Position => {
+  const side = Math.floor(random() * 4);
+  const offset = Math.floor(random() * gridSize);
   switch (side) {
     case 0: return { x: offset, y: 0 }; // Top
     case 1: return { x: gridSize - 1, y: offset }; // Right
@@ -29,3 +29,27 @@ export const getInBounds = (p: Position, size: number): Position => {
 };
 
 export const generateID = () => Math.random().toString(36).substr(2, 9);
+
+/**
+ * A simple seeded random number generator (LCG).
+ * Ensures that for a given seed (level number), the "random" values are always identical.
+ */
+export class SeededRandom {
+  private seed: number;
+  constructor(seed: number) {
+    this.seed = seed;
+  }
+  // Returns a value between 0 and 1
+  next(): number {
+    this.seed = (this.seed * 1664525 + 1013904223) % 4294967296;
+    return this.seed / 4294967296;
+  }
+  
+  nextInt(min: number, max: number): number {
+    return Math.floor(this.next() * (max - min + 1)) + min;
+  }
+  
+  pick<T>(array: T[]): T {
+    return array[Math.floor(this.next() * array.length)];
+  }
+}

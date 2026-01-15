@@ -20,9 +20,11 @@ import {
   getRandomBorderPosition, 
   isSamePos, 
   getInBounds, 
-  generateID 
+  generateID,
+  SeededRandom
 } from './utils';
 import { ChessAI } from './gameLogic';
+import { getLevelConfig, LevelConfig } from './levels';
 
 type DeathReason = 'EXPLOSION' | 'ENEMY' | 'TRAP';
 
@@ -42,24 +44,28 @@ const App: React.FC = () => {
 
   // Entities
   const [playerPos, setPlayerPos] = useState<Position>({ x: 0, y: 0 });
-  const [targetPos, setTargetPos] = useState<Position | null>(null);
+  const [targetStack, setTargetStack] = useState<Position[]>([]);
   const [startPos, setStartPos] = useState<Position>({ x: 0, y: 0 });
   const [exitPos, setExitPos] = useState<Position>({ x: 0, y: 0 });
   const [enemies, setEnemies] = useState<Entity[]>([]);
   const [traps, setTraps] = useState<Entity[]>([]);
   const [coins, setCoins] = useState<Entity[]>([]);
 
+  // Interaction Refs
+  const lastClickRef = useRef<{ time: number; pos: Position | null }>({ time: 0, pos: null });
+  const longPressTimerRef = useRef<number | null>(null);
+
   // Refs for logic to avoid stale closures in intervals
-  const stateRef = useRef({ playerPos, targetPos, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives });
-  stateRef.current = { playerPos, targetPos, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives };
+  const stateRef = useRef({ playerPos, targetStack, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives });
+  stateRef.current = { playerPos, targetStack, enemies, traps, coins, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible, lives };
 
   // Helper to find a safe random position
-  const findSafePosition = useCallback((size: number, traps: Entity[], exit: Position, enemies: Entity[]): Position => {
+  const findSafePosition = useCallback((size: number, traps: Entity[], exit: Position, enemies: Entity[], random: SeededRandom): Position => {
     let attempts = 0;
     while (attempts < 1000) {
       const p = {
-        x: Math.floor(Math.random() * size),
-        y: Math.floor(Math.random() * size)
+        x: Math.floor(random.next() * size),
+        y: Math.floor(random.next() * size)
       };
       
       if (isSamePos(p, exit)) { attempts++; continue; }
@@ -77,7 +83,7 @@ const App: React.FC = () => {
     if (stateRef.current.status === GameStatus.DYING || stateRef.current.status === GameStatus.GAME_OVER) return;
 
     setIsBlinking(true);
-    setTargetPos(null);
+    setTargetStack([]);
     setDeathReason(reason);
     setStatus(GameStatus.DYING);
 
@@ -93,11 +99,13 @@ const App: React.FC = () => {
       if (stateRef.current.lives <= 0) {
         setStatus(GameStatus.GAME_OVER);
       } else {
+        const rebootRandom = new SeededRandom(stateRef.current.level * 1000 + stateRef.current.lives);
         const newSafePos = findSafePosition(
           stateRef.current.gridSize,
           stateRef.current.traps,
           stateRef.current.exitPos,
-          stateRef.current.enemies
+          stateRef.current.enemies,
+          rebootRandom
         );
         
         setPlayerPos(newSafePos);
@@ -133,28 +141,32 @@ const App: React.FC = () => {
 
   // Initialize Level
   const initLevel = useCallback((lvl: number) => {
-    const size = BASE_GRID_SIZE + Math.floor((lvl - 1) / 5) * 2;
-    setGridSize(size);
+    const config = getLevelConfig(lvl);
+    const random = new SeededRandom(lvl);
+    
+    setGridSize(config.gridSize);
     setCountdown(5);
     setStatus(GameStatus.INITIALIZING);
     setExplosions([]);
-    setTargetPos(null);
+    setTargetStack([]);
     setDeathReason(null);
     
-    let ePos = getRandomBorderPosition(size);
+    let ePos = config.fixedExit || getRandomBorderPosition(config.gridSize, () => random.next());
     setExitPos(ePos);
 
-    const trapCount = Math.floor(2 + lvl * 1.5);
     const newTraps: Entity[] = [];
-    while (newTraps.length < trapCount) {
-      const p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
+    while (newTraps.length < config.trapCount) {
+      const p = { 
+        x: Math.floor(random.next() * config.gridSize), 
+        y: Math.floor(random.next() * config.gridSize) 
+      };
       if (!isSamePos(p, ePos)) {
         if (!newTraps.some(t => isSamePos(t.pos, p))) {
           newTraps.push({ 
             id: generateID(), 
             type: 'TRAP', 
             pos: p, 
-            radius: Math.floor(Math.random() * 3) + 1 
+            radius: Math.floor(random.next() * 3) + 1 
           });
         }
       }
@@ -162,13 +174,15 @@ const App: React.FC = () => {
     setTraps(newTraps);
 
     const trapCols = new Set(newTraps.map(t => t.pos.x));
-    const pawnSafeCols = Array.from({ length: size }, (_, i) => i)
+    const pawnSafeCols = Array.from({ length: config.gridSize }, (_, i) => i)
       .filter(col => !trapCols.has(col) && col !== ePos.x);
 
-    const coinCount = 3 + Math.floor(lvl / 2);
     const newCoins: Entity[] = [];
-    while (newCoins.length < coinCount) {
-      const p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
+    while (newCoins.length < config.coinCount) {
+      const p = { 
+        x: Math.floor(random.next() * config.gridSize), 
+        y: Math.floor(random.next() * config.gridSize) 
+      };
       if (!isSamePos(p, ePos) && !newTraps.some(t => isSamePos(t.pos, p))) {
         if (!newCoins.some(c => isSamePos(c.pos, p))) {
           newCoins.push({ id: generateID(), type: 'COIN', pos: p });
@@ -177,28 +191,24 @@ const App: React.FC = () => {
     }
     setCoins(newCoins);
 
-    const enemyCount = Math.min(Math.floor(lvl / 2) + 1, 8);
     const newEnemies: Entity[] = [];
-    const availableTypes = [PieceType.PAWN];
-    if (lvl >= 2) availableTypes.push(PieceType.ROOK);
-    if (lvl >= 4) availableTypes.push(PieceType.BISHOP, PieceType.KNIGHT);
-    if (lvl >= 6) availableTypes.push(PieceType.KING);
-    if (lvl >= 8) availableTypes.push(PieceType.QUEEN);
-
     let attempts = 0;
-    while (newEnemies.length < enemyCount && attempts < 100) {
+    while (newEnemies.length < config.enemyCount && attempts < 100) {
       attempts++;
-      const type = availableTypes[Math.floor(Math.random() * availableTypes.length)];
+      const type = random.pick(config.enemyTypes);
       let p: Position;
-      let color: 'WHITE' | 'BLACK' = Math.random() > 0.5 ? 'WHITE' : 'BLACK';
+      let color: 'WHITE' | 'BLACK' = random.next() > 0.5 ? 'WHITE' : 'BLACK';
       let orientation: Direction = color === 'BLACK' ? Direction.S : Direction.N;
 
       if (type === PieceType.PAWN && pawnSafeCols.length > 0) {
-        const x = pawnSafeCols[Math.floor(Math.random() * pawnSafeCols.length)];
-        const y = color === 'BLACK' ? 1 : size - 2;
+        const x = random.pick(pawnSafeCols);
+        const y = color === 'BLACK' ? 1 : config.gridSize - 2;
         p = { x, y };
       } else {
-        p = { x: Math.floor(Math.random() * size), y: Math.floor(Math.random() * size) };
+        p = { 
+          x: Math.floor(random.next() * config.gridSize), 
+          y: Math.floor(random.next() * config.gridSize) 
+        };
       }
 
       if (!isSamePos(p, ePos) && 
@@ -218,7 +228,7 @@ const App: React.FC = () => {
     }
     setEnemies(newEnemies);
 
-    const sPos = findSafePosition(size, newTraps, ePos, newEnemies);
+    const sPos = config.fixedStart || findSafePosition(config.gridSize, newTraps, ePos, newEnemies, random);
     setStartPos(sPos);
     setPlayerPos(sPos);
   }, [findSafePosition]);
@@ -259,16 +269,24 @@ const App: React.FC = () => {
 
           // Player Movement
           if (newTick % PLAYER_SPEED === 0) {
-            const currentTgt = stateRef.current.targetPos;
+            const currentStack = stateRef.current.targetStack;
             const currentPlr = stateRef.current.playerPos;
-            if (currentTgt && !isSamePos(currentPlr, currentTgt)) {
-              const dx = Math.sign(currentTgt.x - currentPlr.x);
-              const dy = Math.sign(currentTgt.y - currentPlr.y);
-              const nextPlr = { x: currentPlr.x + dx, y: currentPlr.y + dy };
-              setPlayerPos(nextPlr);
-              
-              if (isSamePos(nextPlr, currentTgt)) {
-                setTargetPos(null);
+            
+            if (currentStack.length > 0) {
+              const currentTgt = currentStack[0];
+              if (!isSamePos(currentPlr, currentTgt)) {
+                const dx = Math.sign(currentTgt.x - currentPlr.x);
+                const dy = Math.sign(currentTgt.y - currentPlr.y);
+                const nextPlr = { x: currentPlr.x + dx, y: currentPlr.y + dy };
+                setPlayerPos(nextPlr);
+                
+                if (isSamePos(nextPlr, currentTgt)) {
+                  // Reached destination, pop stack
+                  setTargetStack(prev => prev.slice(1));
+                }
+              } else {
+                // Already at destination somehow, pop
+                setTargetStack(prev => prev.slice(1));
               }
             }
           }
@@ -373,9 +391,49 @@ const App: React.FC = () => {
     initLevel(1);
   };
 
-  const handleGridClick = (pos: Position) => {
-    if (status === GameStatus.PLAYING && !isBlinking) {
-      setTargetPos(pos);
+  const handlePointerDown = (pos: Position) => {
+    if (status !== GameStatus.PLAYING || isBlinking) return;
+
+    // Detection for Long Press
+    longPressTimerRef.current = window.setTimeout(() => {
+      // Logic for Long Press: Clear and Set
+      setTargetStack([pos]);
+      longPressTimerRef.current = null;
+    }, 500);
+
+    // Detection for Double Click
+    const now = Date.now();
+    const last = lastClickRef.current;
+    if (last.pos && isSamePos(last.pos, pos) && now - last.time < 300) {
+      // Double Click detected: Clear and Set
+      setTargetStack([pos]);
+      if (longPressTimerRef.current) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    }
+    lastClickRef.current = { time: now, pos };
+  };
+
+  const handlePointerUp = (pos: Position) => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+      
+      // If it wasn't a long press or double click, it's a regular click
+      const now = Date.now();
+      const last = lastClickRef.current;
+      if (now - last.time < 300) {
+         // We handle single click logic here only if we aren't waiting for a potential second click
+         // But for better UX, we just push to stack if not full.
+         setTargetStack(prev => {
+           if (prev.length >= 3) return prev;
+           // Don't push same position twice in a row
+           if (prev.length > 0 && isSamePos(prev[prev.length - 1], pos)) return prev;
+           if (isSamePos(stateRef.current.playerPos, pos)) return prev;
+           return [...prev, pos];
+         });
+      }
     }
   };
 
@@ -425,11 +483,11 @@ const App: React.FC = () => {
           background: radial-gradient(circle, rgba(255,100,0,0.9) 0%, rgba(255,0,0,0.4) 60%, transparent 100%);
         }
         @keyframes targetPulse {
-          0%, 100% { opacity: 0.2; transform: scale(0.8); }
-          50% { opacity: 0.5; transform: scale(1); }
+          0%, 100% { opacity: 0.4; transform: scale(0.6); }
+          50% { opacity: 0.8; transform: scale(0.9); }
         }
         .target-indicator {
-          animation: targetPulse 1s ease-in-out infinite;
+          animation: targetPulse 1.2s ease-in-out infinite;
         }
         @keyframes deathFlash {
           0%, 100% { opacity: 0.8; background-color: rgba(255, 0, 0, 0.4); }
@@ -453,6 +511,14 @@ const App: React.FC = () => {
           <div className="text-2xl font-bold text-white drop-shadow-md">Level {level}</div>
           <div className="text-lg text-amber-400 font-semibold drop-shadow-md">Score: {score}</div>
         </div>
+        <div className="flex flex-col items-center gap-2">
+            <div className="flex gap-2 bg-black/40 px-3 py-1 rounded-full border border-white/20">
+                <span className="text-[10px] text-white/60 uppercase tracking-tighter self-center mr-1">Stack</span>
+                {[0, 1, 2].map(i => (
+                    <div key={i} className={`w-3 h-3 rounded-full border border-white/40 ${targetStack.length > i ? 'bg-blue-400 shadow-[0_0_8px_rgba(96,165,250,0.8)]' : 'bg-transparent opacity-20'}`} />
+                ))}
+            </div>
+        </div>
         <div className="flex flex-col items-end gap-1">
           <div className="flex gap-1">
             {Array.from({ length: lives }).map((_, i) => (
@@ -460,7 +526,7 @@ const App: React.FC = () => {
             ))}
           </div>
           <div className="text-xs text-slate-400 mt-2">
-            Status: {status === GameStatus.INITIALIZING ? <span className="text-blue-400 font-bold uppercase tracking-wider">Freeze: Re-Scanning</span> : isTrapsVisible ? <span className="text-red-500 font-bold uppercase animate-pulse">Scanning Traps</span> : <span className="text-slate-500 uppercase">Traps Concealed</span>}
+            Status: {status === GameStatus.INITIALIZING ? <span className="text-blue-400 font-bold uppercase tracking-wider">Scanning</span> : isTrapsVisible ? <span className="text-red-500 font-bold uppercase animate-pulse">Warning</span> : <span className="text-slate-500 uppercase">Stealth</span>}
           </div>
         </div>
       </div>
@@ -486,34 +552,38 @@ const App: React.FC = () => {
             const isDark = (x + y) % 2 === 1;
             
             const isPlayer = isSamePos(pos, playerPos);
-            const isTarget = targetPos && isSamePos(pos, targetPos);
-            const isExit = isSamePos(pos, exitPos);
-            const isStart = isSamePos(pos, startPos);
+            const exit = isSamePos(pos, exitPos);
+            const start = isSamePos(pos, startPos);
             const enemy = enemies.find(e => isSamePos(e.pos, pos));
             const trap = traps.find(t => isSamePos(t.pos, pos));
             const coin = coins.find(c => isSamePos(c.pos, pos));
 
-            // Enemy visual logic
+            // Target indicators
+            const stackIndex = targetStack.findIndex(tp => isSamePos(tp, pos));
+            const isTarget = stackIndex !== -1;
+
             const isPreparingToMove = enemy && (tick % (enemy.speed || 10) >= (enemy.speed || 10) - 2);
             const hasAggro = enemy && ChessAI.checkVision(enemy, playerPos, gridSize);
 
             return (
               <div 
                 key={`${x}-${y}`}
-                onPointerDown={() => handleGridClick(pos)}
-                className={`relative grid-cell flex items-center justify-center aspect-square overflow-hidden cursor-pointer ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT} ${hasAggro ? 'aggro-pulse' : ''}`}
+                onPointerDown={() => handlePointerDown(pos)}
+                onPointerUp={() => handlePointerUp(pos)}
+                className={`relative grid-cell flex items-center justify-center aspect-square overflow-hidden cursor-crosshair ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT} ${hasAggro ? 'aggro-pulse' : ''}`}
               >
-                {isStart && <div className="absolute inset-0 bg-slate-400/20" />}
+                {start && <div className="absolute inset-0 bg-slate-400/20" />}
                 
-                {isExit && (
+                {exit && (
                   <div className="absolute inset-0 flex items-center justify-center bg-green-500/20">
                     <span className="text-[min(8vw,5vh)] leading-none drop-shadow-lg opacity-80" style={{ fontSize: `${40/gridSize}vh` }}>⛩️</span>
                   </div>
                 )}
 
                 {isTarget && !isPlayer && (
-                  <div className="absolute inset-0 flex items-center justify-center z-0">
-                    <div className="w-2/3 h-2/3 rounded-full bg-blue-400 target-indicator" />
+                  <div className="absolute inset-0 flex items-center justify-center z-10 pointer-events-none">
+                    <div className={`rounded-full border-2 border-dashed ${stackIndex === 0 ? 'bg-blue-500/30 border-blue-400 w-3/4 h-3/4 target-indicator shadow-[0_0_15px_rgba(59,130,246,0.5)]' : 'bg-blue-500/10 border-blue-400/40 w-1/2 h-1/2 opacity-60'}`} />
+                    <span className="absolute text-[8px] font-bold text-white opacity-40 translate-y-4">{stackIndex + 1}</span>
                   </div>
                 )}
 
@@ -521,7 +591,6 @@ const App: React.FC = () => {
                   <div className="absolute inset-0 flex items-center justify-center animate-pulse z-10">
                     <div className="flex flex-col items-center">
                        <span className="text-red-600 font-black drop-shadow-sm" style={{ fontSize: `${30/gridSize}vh` }}>⚠️</span>
-                       <span className="text-red-800 font-bold bg-white/20 px-1 rounded" style={{ fontSize: `${12/gridSize}vh` }}>R{trap.radius}</span>
                     </div>
                   </div>
                 )}
@@ -567,7 +636,6 @@ const App: React.FC = () => {
             );
           })}
 
-          {/* Explosions Overlays */}
           {explosions.map(exp => {
             const size = exp.radius * 2 + 1;
             const cellSize = 100 / gridSize;
@@ -586,7 +654,6 @@ const App: React.FC = () => {
           })}
         </div>
 
-        {/* Initialization Overlay */}
         {status === GameStatus.INITIALIZING && (
           <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center z-40 pointer-events-none">
             <div className="text-white text-9xl font-black drop-shadow-[0_10px_10px_rgba(0,0,0,0.5)] countdown-anim">
@@ -598,7 +665,6 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {/* Death Animation Overlay */}
         {status === GameStatus.DYING && (
           <div className="absolute inset-0 z-50 flex flex-col items-center justify-center death-overlay pointer-events-none">
             <div className="bg-red-600 text-white px-8 py-4 rounded-xl shadow-2xl death-text border-4 border-white flex flex-col items-center">
@@ -609,19 +675,14 @@ const App: React.FC = () => {
                 {deathReason === 'TRAP' && "Triggered Hidden Mine!"}
               </span>
             </div>
-            <div className="mt-8 text-white font-mono animate-pulse text-lg">
-              Re-materializing in safe sector...
-            </div>
           </div>
         )}
       </div>
 
-      {/* Game Over Screen */}
       {status === GameStatus.GAME_OVER && (
         <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center backdrop-blur-sm">
           <div className="bg-slate-800 p-8 rounded-2xl border-2 border-red-500 text-center max-w-sm w-full mx-4 shadow-2xl">
             <h2 className="text-5xl font-black text-red-500 mb-2">DEFEAT</h2>
-            <p className="text-slate-300 mb-6">The trap was set, and you were caught.</p>
             <div className="flex flex-col gap-4 mb-8">
               <div className="flex justify-between text-lg border-b border-slate-700 pb-2">
                 <span>Final Level:</span>
@@ -643,12 +704,17 @@ const App: React.FC = () => {
       )}
 
       {/* Control Help */}
-      <div className="mt-6 text-slate-500 text-sm flex gap-4 z-10">
-        <span className="flex items-center gap-1 text-[10px] md:text-sm">
-          <span className="px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-blue-300 font-bold">CLICK / TAP</span> 
-          <span className="mx-1">any field to navigate</span>
-          <span className="mx-2 font-bold text-red-400">Randomized Safe Spawning Active!</span>
-        </span>
+      <div className="mt-6 text-slate-500 text-sm flex flex-col items-center gap-1 z-10">
+        <div className="flex items-center gap-4">
+          <span className="flex items-center gap-1 text-[10px] md:text-xs">
+            <span className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded text-blue-300 font-bold">CLICK</span> 
+            <span className="mx-1">Queue Move (Max 3)</span>
+          </span>
+          <span className="flex items-center gap-1 text-[10px] md:text-xs">
+            <span className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded text-red-300 font-bold">DOUBLE / LONG</span> 
+            <span className="mx-1">Clear & Reset Stack</span>
+          </span>
+        </div>
       </div>
     </div>
   );
