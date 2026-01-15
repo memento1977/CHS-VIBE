@@ -1,0 +1,5 @@
+{
+  "name": "Chess Escape: Survival Grid",
+  "description": "An endless level-based escape game on a chessboard grid with chess-inspired AI enemies, traps, and power-ups.",
+  "requestFramePermissions": []
+}
