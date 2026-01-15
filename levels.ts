@@ -23,41 +23,39 @@ const generate100Levels = (): LevelConfig[] => {
   for (let i = 1; i <= 100; i++) {
     // 1. Grid Size Scaling
     let gridSize = 8;
-    if (i > 15) gridSize = 10;
-    if (i > 35) gridSize = 12;
-    if (i > 60) gridSize = 14;
-    if (i > 85) gridSize = 16;
+    if (i > 20) gridSize = 10;
+    if (i > 40) gridSize = 12;
+    if (i > 65) gridSize = 14;
+    if (i > 90) gridSize = 16;
 
-    // 2. Chess Piece Introduction (The "Curriculum")
+    // 2. Chess Piece Introduction (gradual learning curve)
     let enemyTypes: PieceType[] = [PieceType.PAWN];
-    if (i >= 5) enemyTypes.push(PieceType.ROOK);
-    if (i >= 15) enemyTypes.push(PieceType.BISHOP);
-    if (i >= 30) enemyTypes.push(PieceType.KNIGHT);
-    if (i >= 50) enemyTypes.push(PieceType.KING);
-    if (i >= 75) enemyTypes.push(PieceType.QUEEN);
+    if (i >= 4) enemyTypes.push(PieceType.ROOK);
+    if (i >= 12) enemyTypes.push(PieceType.BISHOP);
+    if (i >= 25) enemyTypes.push(PieceType.KNIGHT);
+    if (i >= 45) enemyTypes.push(PieceType.KING);
+    if (i >= 70) enemyTypes.push(PieceType.QUEEN);
 
-    // 3. Boss Levels (Every 10th level, except if it's the very first level)
+    // 3. Boss Levels (Every 10th level)
     const isBossLevel = i % 10 === 0;
     
     // 4. Enemy Count Progression
-    // Starts at 1, goes up to 12-18 depending on grid size and boss status
-    let baseEnemyCount = 1 + Math.floor(i / 5);
-    if (isBossLevel) baseEnemyCount += 3;
-    const maxEnemies = gridSize === 8 ? 8 : gridSize === 10 ? 12 : 20;
+    let baseEnemyCount = Math.floor(i / 6) + 1;
+    if (isBossLevel) baseEnemyCount += 2;
+    // Cap enemies relative to grid space
+    const maxEnemies = Math.floor((gridSize * gridSize) / 10);
     const enemyCount = Math.min(baseEnemyCount, maxEnemies);
 
     // 5. Item Unlocks
-    // Slow Motion items are introduced after level 10
-    const hasSlowMo = i > 10 && (i % 3 === 0 || isBossLevel);
+    // Slow Motion items are introduced from Level 2
+    const hasSlowMo = i >= 2 && (i % 4 === 0 || isBossLevel || i < 8);
 
     // 6. Trap and Wall Scaling
-    // Traps become more frequent and walls create more complex mazes
-    const trapCount = Math.floor(2 + (i * 0.45) + (isBossLevel ? 4 : 0));
-    const wallCount = Math.floor(3 + (i * 0.35) + (gridSize > 10 ? 5 : 0));
+    const trapCount = Math.floor(2 + (i * 0.4) + (isBossLevel ? 3 : 0));
+    const wallCount = Math.floor(4 + (i * 0.3) + (gridSize > 10 ? 4 : 0));
 
     // 7. Coin Count
-    // More coins in earlier levels to help with shop, fewer as difficulty increases but with higher variance
-    const coinCount = Math.max(2, 6 - Math.floor(i / 20) + (isBossLevel ? 5 : 0));
+    const coinCount = Math.max(2, 7 - Math.floor(i / 15) + (isBossLevel ? 6 : 0));
 
     levels.push({
       level: i,
@@ -93,9 +91,9 @@ export const getLevelConfig = (level: number): LevelConfig => {
     ...base,
     level: level,
     gridSize: 16, // Max grid size
-    trapCount: base.trapCount + Math.floor((level - 100) * 0.6),
-    wallCount: base.wallCount + Math.floor((level - 100) * 0.4),
-    enemyCount: Math.min(base.enemyCount + Math.floor((level - 100) / 10), 30),
-    hasSlowMo: level % 2 === 0
+    trapCount: base.trapCount + Math.floor((level - 100) * 0.5),
+    wallCount: base.wallCount + Math.floor((level - 100) * 0.3),
+    enemyCount: Math.min(base.enemyCount + Math.floor((level - 100) / 12), 35),
+    hasSlowMo: level % 3 === 0
   };
 };

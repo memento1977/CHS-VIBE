@@ -204,6 +204,8 @@ const App: React.FC = () => {
     setDeathReason(null);
     setIsFrozen(false);
     setSlowMotionTime(0);
+    setErrorCell(null);
+    setFlashingFuel(null);
     
     // Choose Exit Position first (Border)
     let ePos = config.fixedExit || getRandomBorderPosition(config.gridSize, () => random.next());
@@ -235,6 +237,9 @@ const App: React.FC = () => {
       const type = random.pick(config.enemyTypes);
       let p = { x: Math.floor(random.next() * config.gridSize), y: Math.floor(random.next() * config.gridSize) };
 
+      // Requirement: No Pawns in the same column as the Exit
+      if (type === PieceType.PAWN && p.x === ePos.x) continue;
+
       if (!isSamePos(p, ePos) && !isSamePos(p, sPos) && !newEnemies.some(e => isSamePos(e.pos, p))) {
         let color: 'WHITE' | 'BLACK' = random.next() > 0.5 ? 'WHITE' : 'BLACK';
         let orientation: Direction = color === 'BLACK' ? Direction.S : Direction.N;
@@ -251,6 +256,7 @@ const App: React.FC = () => {
     while (newWalls.length < config.wallCount && wallAttempts < 500) {
       wallAttempts++;
       const p = { x: Math.floor(random.next() * config.gridSize), y: Math.floor(random.next() * config.gridSize) };
+      // Requirement: No Walls in Pawn columns
       if (pawnColumns.has(p.x)) continue;
       if (!isSamePos(p, ePos) && !isSamePos(p, sPos) && !newWalls.some(w => isSamePos(w.pos, p)) && !newEnemies.some(e => isSamePos(e.pos, p))) {
         newWalls.push({ id: generateID(), type: 'WALL', pos: p });
@@ -489,8 +495,25 @@ const App: React.FC = () => {
     else {
       const lastT = targetStack.length > 0 ? targetStack[targetStack.length - 1] : playerPos;
       const dx = Math.abs(pos.x - lastT.x), dy = Math.abs(pos.y - lastT.y), isK = (dx === 2 && dy === 1) || (dx === 1 && dy === 2);
-      if ((isK && contingents.knight > 0) || (!isK && ((dx !== 0 && dy !== 0 && contingents.diag > 0) || ((dx === 0 || dy === 0) && (dx !== 0 || dy !== 0) && contingents.ortho > 0)))) {
-        setTargetStack(prev => (prev.length >= 3 || isSamePos(playerPos, pos) || walls.some(w => isSamePos(w.pos, pos))) ? prev : [...prev, pos]);
+      
+      // Determine fuel type
+      let fuelType: 'ortho' | 'diag' | 'knight' | null = null;
+      if (isK) fuelType = 'knight';
+      else if (dx !== 0 && dy !== 0) fuelType = 'diag';
+      else if (dx !== 0 || dy !== 0) fuelType = 'ortho';
+
+      if (fuelType) {
+        if (contingents[fuelType] > 0) {
+          setTargetStack(prev => (prev.length >= 3 || isSamePos(playerPos, pos) || walls.some(w => isSamePos(w.pos, pos))) ? prev : [...prev, pos]);
+        } else {
+          // Visual feedback for out of fuel
+          setErrorCell(pos);
+          setFlashingFuel(fuelType);
+          setTimeout(() => {
+            setErrorCell(null);
+            setFlashingFuel(null);
+          }, 600);
+        }
       }
     }
     lastClickRef.current = { time: now, pos };
@@ -539,12 +562,13 @@ const App: React.FC = () => {
 
         .entrance-highlight {
           animation: entrancePulse 0.6s ease-in-out infinite alternate;
-          filter: drop-shadow(0 0 15px rgba(255, 255, 255, 1));
-          box-shadow: inset 0 0 20px white;
+          filter: drop-shadow(0 0 20px white);
+          box-shadow: inset 0 0 40px white;
+          border: 4px solid white;
         }
         @keyframes entrancePulse {
-          from { transform: scale(1); opacity: 0.4; }
-          to { transform: scale(1.2); opacity: 1; }
+          from { transform: scale(1); opacity: 0.6; }
+          to { transform: scale(1.3); opacity: 1; }
         }
 
         .exit-highlight {
@@ -563,6 +587,14 @@ const App: React.FC = () => {
         @keyframes enemyPulseInit {
           from { transform: scale(1); opacity: 0.7; }
           to { transform: scale(1.3); opacity: 1; }
+        }
+        
+        .error-pulse {
+          animation: errorPulse 0.6s ease-out forwards;
+        }
+        @keyframes errorPulse {
+          0% { transform: scale(0.5); opacity: 1; border-color: red; }
+          100% { transform: scale(1.5); opacity: 0; border-color: red; }
         }
       `}</style>
 
@@ -587,12 +619,26 @@ const App: React.FC = () => {
         <div className="bg-black/60 p-4 rounded-xl border border-white/10 flex flex-col gap-4 min-w-[140px]">
           <div className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-1 border-b border-white/5 pb-1">Reserves</div>
           <div className="flex flex-col gap-2 p-2">
-            <div className="flex justify-between text-xs font-bold"><span className="text-emerald-400">♜ ORTHO</span><span className="text-white">{contingents.ortho}</span></div>
-            <div className="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden"><div className="fuel-bar bg-emerald-500 h-full" style={{ width: `${(contingents.ortho / 50) * 100}%` }} /></div>
-            <div className="flex justify-between text-xs font-bold"><span className="text-sky-400">♝ DIAG</span><span className="text-white">{contingents.diag}</span></div>
-            <div className="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden"><div className="fuel-bar bg-sky-500 h-full" style={{ width: `${(contingents.diag / 50) * 100}%` }} /></div>
-            <div className="flex justify-between text-xs font-bold"><span className="text-indigo-400">♞ KNIGHT</span><span className="text-white">{contingents.knight}</span></div>
-            <div className="w-full bg-slate-900 h-2.5 rounded-full overflow-hidden"><div className="fuel-bar bg-indigo-500 h-full" style={{ width: `${(contingents.knight / 50) * 100}%` }} /></div>
+            <div className={`flex justify-between text-xs font-bold transition-colors ${flashingFuel === 'ortho' ? 'text-red-500 animate-pulse' : 'text-emerald-400'}`}>
+              <span>♜ ORTHO</span><span className="text-white">{contingents.ortho}</span>
+            </div>
+            <div className={`w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border transition-all ${flashingFuel === 'ortho' ? 'border-red-500 ring-2 ring-red-500/50' : 'border-transparent'}`}>
+              <div className={`fuel-bar h-full transition-all ${flashingFuel === 'ortho' ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${(contingents.ortho / 50) * 100}%` }} />
+            </div>
+
+            <div className={`flex justify-between text-xs font-bold transition-colors ${flashingFuel === 'diag' ? 'text-red-500 animate-pulse' : 'text-sky-400'}`}>
+              <span>♝ DIAG</span><span className="text-white">{contingents.diag}</span>
+            </div>
+            <div className={`w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border transition-all ${flashingFuel === 'diag' ? 'border-red-500 ring-2 ring-red-500/50' : 'border-transparent'}`}>
+              <div className={`fuel-bar h-full transition-all ${flashingFuel === 'diag' ? 'bg-red-500' : 'bg-sky-500'}`} style={{ width: `${(contingents.diag / 50) * 100}%` }} />
+            </div>
+
+            <div className={`flex justify-between text-xs font-bold transition-colors ${flashingFuel === 'knight' ? 'text-red-500 animate-pulse' : 'text-indigo-400'}`}>
+              <span>♞ KNIGHT</span><span className="text-white">{contingents.knight}</span>
+            </div>
+            <div className={`w-full bg-slate-900 h-2.5 rounded-full overflow-hidden border transition-all ${flashingFuel === 'knight' ? 'border-red-500 ring-2 ring-red-500/50' : 'border-transparent'}`}>
+              <div className={`fuel-bar h-full transition-all ${flashingFuel === 'knight' ? 'bg-red-500' : 'bg-indigo-500'}`} style={{ width: `${(contingents.knight / 50) * 100}%` }} />
+            </div>
           </div>
         </div>
         <div className="flex flex-col items-center gap-3">
@@ -626,13 +672,15 @@ const App: React.FC = () => {
 
               return (
                 <div key={`${x}-${y}`} onPointerDown={() => handlePointerDown(pos)} onPointerUp={() => handlePointerUp(pos)} className={`relative grid-cell flex items-center justify-center aspect-square ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT} ${wall ? COLORS.WALL + ' wall-texture' : ''}`}>
+                  {errorCell && isSamePos(pos, errorCell) && <div className="absolute inset-0 z-[100] border-4 border-red-500 rounded-full error-pulse pointer-events-none" />}
+                  
                   {start && !wall && (
-                    <div className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ${isInitializing ? 'entrance-highlight bg-white/60 z-50' : 'bg-slate-400/20'}`}>
-                       {isInitializing && <span className="text-2xl drop-shadow-md">🚪</span>}
+                    <div className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ${isInitializing ? 'entrance-highlight bg-white/100 z-[85]' : 'bg-slate-400/20'}`}>
+                       {isInitializing && <span className="text-3xl drop-shadow-xl z-[86]">🚪</span>}
                     </div>
                   )}
                   {exit && !wall && (
-                    <div className={`absolute inset-0 flex items-center justify-center z-40 ${isInitializing ? 'exit-highlight' : ''}`}>
+                    <div className={`absolute inset-0 flex items-center justify-center ${isInitializing ? 'exit-highlight z-[81]' : 'z-40'}`}>
                        <span style={{ fontSize: `${40/gridSize}vh` }}>⛩️</span>
                     </div>
                   )}
@@ -648,7 +696,7 @@ const App: React.FC = () => {
                   {fuel && !wall && <div className="absolute inset-0 flex items-center justify-center"><span className={`drop-shadow-sm fuel-anim ${fuel.type === 'FUEL_ORTHO' ? 'text-emerald-500' : fuel.type === 'FUEL_DIAG' ? 'text-sky-500' : 'text-indigo-500'}`} style={{ fontSize: `${20/gridSize}vh` }}>{fuel.type === 'FUEL_ORTHO' ? '♜' : fuel.type === 'FUEL_DIAG' ? '♝' : '♞'}</span></div>}
                   
                   {enemy && !wall && (
-                    <div className={`absolute inset-0 flex flex-col items-center justify-center drop-shadow-md transition-all duration-300 ${isInitializing ? 'z-[70] enemy-highlight-init' : 'z-20'} ${enemy.canSeePlayer ? 'rage-mode' : ''} ${enemy.color === 'WHITE' ? 'text-slate-100' : 'text-slate-900'}`}>
+                    <div className={`absolute inset-0 flex flex-col items-center justify-center drop-shadow-md transition-all duration-300 ${isInitializing ? 'z-[82] enemy-highlight-init' : 'z-20'} ${enemy.canSeePlayer ? 'rage-mode' : ''} ${enemy.color === 'WHITE' ? 'text-slate-100' : 'text-slate-900'}`}>
                        <span style={{ fontSize: `${40/gridSize}vh` }}>{enemy.color === 'WHITE' ? PIECE_SYMBOLS_WHITE[enemy.subType!] : PIECE_SYMBOLS_BLACK[enemy.subType!]}</span>
                     </div>
                   )}
