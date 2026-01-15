@@ -12,7 +12,8 @@ import {
   PIECE_SYMBOLS_WHITE,
   DIRECTION_ARROWS,
   COLORS,
-  RESET_DELAY_MS
+  RESET_DELAY_MS,
+  PLAYER_SPEED
 } from './constants';
 import { 
   getManhattanDistance, 
@@ -38,6 +39,7 @@ const App: React.FC = () => {
 
   // Entities
   const [playerPos, setPlayerPos] = useState<Position>({ x: 0, y: 0 });
+  const [targetPos, setTargetPos] = useState<Position | null>(null);
   const [startPos, setStartPos] = useState<Position>({ x: 0, y: 0 });
   const [exitPos, setExitPos] = useState<Position>({ x: 0, y: 0 });
   const [enemies, setEnemies] = useState<Entity[]>([]);
@@ -46,8 +48,8 @@ const App: React.FC = () => {
   const [extraLives, setExtraLives] = useState<Entity[]>([]);
 
   // Refs for logic to avoid stale closures in intervals
-  const stateRef = useRef({ playerPos, enemies, traps, coins, extraLives, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible });
-  stateRef.current = { playerPos, enemies, traps, coins, extraLives, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible };
+  const stateRef = useRef({ playerPos, targetPos, enemies, traps, coins, extraLives, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible });
+  stateRef.current = { playerPos, targetPos, enemies, traps, coins, extraLives, status, tick, level, gridSize, exitPos, startPos, countdown, isTrapsVisible };
 
   // Trigger Explosion logic
   const triggerExplosion = useCallback((pos: Position, radius: number) => {
@@ -79,18 +81,25 @@ const App: React.FC = () => {
   // Damage handling
   const handleDamage = useCallback(() => {
     setIsBlinking(true);
+    setTargetPos(null); // Stop moving on damage
+    
     setLives(prev => {
       const next = prev - 1;
       if (next <= 0) {
         setStatus(GameStatus.GAME_OVER);
         return 0;
+      } else {
+        // Reset player to start, restart countdown and analysis phase
+        setPlayerPos(stateRef.current.startPos);
+        setStatus(GameStatus.INITIALIZING);
+        setCountdown(5);
+        setExplosions([]); // Clear active explosions on reset
+        return next;
       }
-      return next;
     });
     
     setTimeout(() => {
       setIsBlinking(false);
-      setPlayerPos(stateRef.current.startPos);
     }, RESET_DELAY_MS);
   }, []);
 
@@ -101,6 +110,7 @@ const App: React.FC = () => {
     setCountdown(5);
     setStatus(GameStatus.INITIALIZING);
     setExplosions([]);
+    setTargetPos(null);
     
     let sPos = getRandomBorderPosition(size);
     let ePos = getRandomBorderPosition(size);
@@ -166,9 +176,7 @@ const App: React.FC = () => {
       let orientation: Direction = color === 'BLACK' ? Direction.S : Direction.N;
 
       if (type === PieceType.PAWN && pawnSafeCols.length > 0) {
-        // Special logic for Pawns: pick a safe column
         const x = pawnSafeCols[Math.floor(Math.random() * pawnSafeCols.length)];
-        // Black starts near top, White starts near bottom
         const y = color === 'BLACK' ? 1 : size - 2;
         p = { x, y };
       } else {
@@ -228,11 +236,27 @@ const App: React.FC = () => {
           const trapVisibility = cyclePosition < TRAP_VISIBLE_MS;
           setIsTrapsVisible(trapVisibility);
 
+          // Player Movement
+          if (newTick % PLAYER_SPEED === 0) {
+            const currentTgt = stateRef.current.targetPos;
+            const currentPlr = stateRef.current.playerPos;
+            if (currentTgt && !isSamePos(currentPlr, currentTgt)) {
+              const dx = Math.sign(currentTgt.x - currentPlr.x);
+              const dy = Math.sign(currentTgt.y - currentPlr.y);
+              const nextPlr = { x: currentPlr.x + dx, y: currentPlr.y + dy };
+              setPlayerPos(nextPlr);
+              
+              if (isSamePos(nextPlr, currentTgt)) {
+                setTargetPos(null);
+              }
+            }
+          }
+
+          // Enemy Movement
           setEnemies(prevEnemies => {
             let nextEnemies = [...prevEnemies];
             nextEnemies = nextEnemies.map(enemy => {
               if (newTick % (enemy.speed || 10) === 0) {
-                // Figure AI trap logic: only avoid if visible
                 const trapPositions = trapVisibility 
                   ? stateRef.current.traps.map(trap => trap.pos) 
                   : [];
@@ -248,7 +272,6 @@ const App: React.FC = () => {
                 );
                 
                 let nextType = enemy.subType;
-                // Pawn promotion: Black at bottom, White at top
                 if (nextType === PieceType.PAWN) {
                   if (enemy.color === 'BLACK' && action.pos.y === stateRef.current.gridSize - 1) {
                     nextType = PieceType.QUEEN;
@@ -257,7 +280,6 @@ const App: React.FC = () => {
                   }
                 }
 
-                // Move check
                 const movedEnemy = { 
                   ...enemy, 
                   pos: action.pos, 
@@ -266,7 +288,6 @@ const App: React.FC = () => {
                   lastMoveTick: newTick 
                 };
 
-                // Check collision with player
                 if (isSamePos(action.pos, stateRef.current.playerPos)) {
                   handleDamage();
                 }
@@ -324,33 +345,17 @@ const App: React.FC = () => {
 
   }, [tick, triggerExplosion, initLevel]);
 
-  // Input Handling
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (status !== GameStatus.PLAYING || isBlinking) return;
-      
-      let nextPos = { ...playerPos };
-      switch (e.key) {
-        case 'ArrowUp': case 'w': nextPos.y -= 1; break;
-        case 'ArrowDown': case 's': nextPos.y += 1; break;
-        case 'ArrowLeft': case 'a': nextPos.x -= 1; break;
-        case 'ArrowRight': case 'd': nextPos.x += 1; break;
-        default: return;
-      }
-      
-      const bounded = getInBounds(nextPos, gridSize);
-      setPlayerPos(bounded);
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [playerPos, status, gridSize, isBlinking]);
-
   const restartGame = () => {
     setScore(0);
     setLives(INITIAL_LIVES);
     setLevel(1);
     initLevel(1);
+  };
+
+  const handleGridClick = (pos: Position) => {
+    if (status === GameStatus.PLAYING && !isBlinking) {
+      setTargetPos(pos);
+    }
   };
 
   return (
@@ -366,6 +371,7 @@ const App: React.FC = () => {
         .grid-cell {
           min-width: 0;
           min-height: 0;
+          touch-action: none;
         }
         @keyframes countdownBounce {
           0%, 100% { transform: scale(1); opacity: 1; }
@@ -382,6 +388,13 @@ const App: React.FC = () => {
           animation: explosionBurst 0.4s ease-out forwards;
           background: radial-gradient(circle, rgba(255,100,0,0.9) 0%, rgba(255,0,0,0.4) 60%, transparent 100%);
         }
+        @keyframes targetPulse {
+          0%, 100% { opacity: 0.2; transform: scale(0.8); }
+          50% { opacity: 0.5; transform: scale(1); }
+        }
+        .target-indicator {
+          animation: targetPulse 1s ease-in-out infinite;
+        }
       `}</style>
 
       {/* HUD */}
@@ -397,7 +410,7 @@ const App: React.FC = () => {
             ))}
           </div>
           <div className="text-xs text-slate-400 mt-2">
-            Status: {status === GameStatus.INITIALIZING ? <span className="text-blue-400 font-bold uppercase tracking-wider">Wait for Start</span> : isTrapsVisible ? <span className="text-red-500 font-bold uppercase animate-pulse">Scanning Traps</span> : <span className="text-slate-500 uppercase">Traps Concealed</span>}
+            Status: {status === GameStatus.INITIALIZING ? <span className="text-blue-400 font-bold uppercase tracking-wider">Freeze: Re-Scanning</span> : isTrapsVisible ? <span className="text-red-500 font-bold uppercase animate-pulse">Scanning Traps</span> : <span className="text-slate-500 uppercase">Traps Concealed</span>}
           </div>
         </div>
       </div>
@@ -423,6 +436,7 @@ const App: React.FC = () => {
             const isDark = (x + y) % 2 === 1;
             
             const isPlayer = isSamePos(pos, playerPos);
+            const isTarget = targetPos && isSamePos(pos, targetPos);
             const isExit = isSamePos(pos, exitPos);
             const isStart = isSamePos(pos, startPos);
             const enemy = enemies.find(e => isSamePos(e.pos, pos));
@@ -432,13 +446,20 @@ const App: React.FC = () => {
             return (
               <div 
                 key={`${x}-${y}`}
-                className={`relative grid-cell flex items-center justify-center aspect-square overflow-hidden ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT}`}
+                onPointerDown={() => handleGridClick(pos)}
+                className={`relative grid-cell flex items-center justify-center aspect-square overflow-hidden cursor-pointer ${isDark ? COLORS.BOARD_DARK : COLORS.BOARD_LIGHT}`}
               >
                 {isStart && <div className="absolute inset-0 bg-slate-400/20" />}
                 
                 {isExit && (
                   <div className="absolute inset-0 flex items-center justify-center bg-green-500/20">
                     <span className="text-[min(8vw,5vh)] leading-none drop-shadow-lg opacity-80" style={{ fontSize: `${40/gridSize}vh` }}>⛩️</span>
+                  </div>
+                )}
+
+                {isTarget && !isPlayer && (
+                  <div className="absolute inset-0 flex items-center justify-center z-0">
+                    <div className="w-2/3 h-2/3 rounded-full bg-blue-400 target-indicator" />
                   </div>
                 )}
 
@@ -458,7 +479,7 @@ const App: React.FC = () => {
                 )}
 
                 {enemy && (
-                  <div className={`absolute inset-0 flex flex-col items-center justify-center z-20 ${enemy.color === 'WHITE' ? 'text-slate-100' : 'text-slate-900'} drop-shadow-md transition-all duration-300`}>
+                  <div className={`absolute inset-0 flex flex-col items-center justify-center z-20 ${enemy.color === 'WHITE' ? 'text-slate-100' : 'text-slate-900'} drop-shadow-md transition-all duration-300 pointer-events-none`}>
                     <span style={{ fontSize: `${40/gridSize}vh` }}>
                       {enemy.color === 'WHITE' ? PIECE_SYMBOLS_WHITE[enemy.subType!] : PIECE_SYMBOLS_BLACK[enemy.subType!]}
                     </span>
@@ -484,7 +505,7 @@ const App: React.FC = () => {
                 )}
 
                 {isPlayer && (
-                  <div className="absolute inset-0 flex items-center justify-center z-30 text-blue-600 drop-shadow-lg font-bold player-anim">
+                  <div className="absolute inset-0 flex items-center justify-center z-30 text-blue-600 drop-shadow-lg font-bold player-anim pointer-events-none">
                     <span style={{ fontSize: `${50/gridSize}vh` }}>웃</span>
                   </div>
                 )}
@@ -518,7 +539,7 @@ const App: React.FC = () => {
               {countdown}
             </div>
             <div className="text-white text-2xl font-bold mt-4 uppercase tracking-widest drop-shadow-lg">
-              Analyze Minefield
+              {lives < INITIAL_LIVES ? "EMERGENCY RE-SCAN" : "Analyze Minefield"}
             </div>
           </div>
         )}
@@ -553,10 +574,9 @@ const App: React.FC = () => {
       {/* Control Help */}
       <div className="mt-6 text-slate-500 text-sm flex gap-4 z-10">
         <span className="flex items-center gap-1 text-[10px] md:text-sm">
-          <kbd className="px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-slate-300">WASD</kbd> 
-          <span className="mx-1">to Move</span>
-          <span className="mx-2 font-bold text-white">White Pawns: UP</span>
-          <span className="mx-2 font-bold text-black">Black Pawns: DOWN</span>
+          <span className="px-2 py-0.5 bg-slate-800 border border-slate-700 rounded text-blue-300 font-bold">CLICK / TAP</span> 
+          <span className="mx-1">any field to navigate</span>
+          <span className="mx-2 font-bold text-red-400">Survival Protocol: 5s Freeze on Damage</span>
         </span>
       </div>
     </div>

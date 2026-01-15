@@ -8,6 +8,8 @@ export const TRAP_CYCLE_MS = 10000; // 10 seconds total cycle
 export const TRAP_VISIBLE_MS = 2000; // 2 seconds visible
 export const RESET_DELAY_MS = 1000;
 
+export const PLAYER_SPEED = 4; // Moves every 4 ticks (slightly faster than Pawns)
+
 export const PIECE_SPEEDS: Record<PieceType, number> = {
   [PieceType.QUEEN]: 7,
   [PieceType.BISHOP]: 7,
