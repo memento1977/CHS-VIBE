@@ -6,6 +6,7 @@ export type LevelConfig = {
   gridSize: number;
   trapCount: number;
   coinCount: number;
+  wallCount: number;
   enemyTypes: PieceType[];
   enemyCount: number;
   fixedStart?: Position;
@@ -44,6 +45,8 @@ const generate100Levels = (): LevelConfig[] => {
       gridSize: gridSize,
       // Fallenanzahl steigt linear, bei Boss-Levels +20%
       trapCount: Math.floor((2 + i * 0.6) * (isBossLevel ? 1.3 : 1.0)),
+      // Maueranzahl: Startet bei 4 und wächst moderat
+      wallCount: 4 + Math.floor(i * 0.5),
       // Münzen bleiben relativ stabil für Scoring
       coinCount: 3 + Math.floor(i / 15),
       enemyTypes: enemyTypes,
@@ -75,6 +78,7 @@ export const getLevelConfig = (level: number): LevelConfig => {
     ...base,
     level: level,
     trapCount: base.trapCount + Math.floor((level - 100) * 0.8),
+    wallCount: base.wallCount + Math.floor((level - 100) * 0.5),
     enemyCount: Math.min(base.enemyCount + Math.floor((level - 100) / 10), 20)
   };
 };

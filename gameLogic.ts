@@ -17,64 +17,77 @@ export class ChessAI {
     const type = enemy.subType!;
     const currentPos = enemy.pos;
     const currentOrientation = enemy.orientation!;
+    const canSeePlayer = enemy.canSeePlayer;
 
-    // Spezifische Bauern-Logik: Linear vorwärts, Angriff nur diagonal
+    // Specific Pawn Logic
     if (type === PieceType.PAWN) {
       const moveDir = enemy.color === 'WHITE' ? -1 : 1;
       const nextY = currentPos.y + moveDir;
 
-      // Diagonaler Angriff Check
+      // Diagonal attack check (Priority if player is in range)
       const diagLeft = { x: currentPos.x - 1, y: nextY };
       const diagRight = { x: currentPos.x + 1, y: nextY };
 
       if (isSamePos(target, diagLeft)) return { pos: diagLeft, orientation: enemy.color === 'WHITE' ? Direction.NW : Direction.SW };
       if (isSamePos(target, diagRight)) return { pos: diagRight, orientation: enemy.color === 'WHITE' ? Direction.NE : Direction.SE };
 
-      // Normale Vorwärtsbewegung
-      const forwardPos = { x: currentPos.x, y: nextY };
-      const isBlocked = forbidden.some(f => isSamePos(f, forwardPos)) || forwardPos.y < 0 || forwardPos.y >= gridSize;
+      // Chase logic for Pawn if seen ahead
+      if (canSeePlayer) {
+        const forwardPos = { x: currentPos.x, y: nextY };
+        if (isSamePos(target, forwardPos)) {
+          return { pos: forwardPos, orientation: enemy.color === 'WHITE' ? Direction.N : Direction.S };
+        }
+      }
 
-      if (!isBlocked) {
+      // Wandering for Pawn: Chance to stay still or move forward
+      if (Math.random() < 0.4) {
+        return { pos: currentPos, orientation: currentOrientation };
+      }
+
+      const forwardPos = { x: currentPos.x, y: nextY };
+      const isOutOfBounds = forwardPos.y < 0 || forwardPos.y >= gridSize;
+      const isBlocked = forbidden.some(f => isSamePos(f, forwardPos));
+
+      if (!isOutOfBounds && !isBlocked) {
         return { pos: forwardPos, orientation: enemy.color === 'WHITE' ? Direction.N : Direction.S };
       }
-      // Bleibe stehen, wenn blockiert
+      
       return { pos: currentPos, orientation: currentOrientation };
     }
 
-    // Allgemeine Logik für andere Figuren
-    const canSeePlayer = this.checkVision(enemy, target, gridSize);
+    // General Logic for other pieces
     const legalMoves = this.getLegalMoves(enemy, gridSize, forbidden);
 
     if (canSeePlayer) {
-      // Wenn Spieler gesehen wird, versuche in Sichtrichtung zu ziehen
-      const moveInDir = legalMoves.find(m => this.getDirectionBetween(currentPos, m) === currentOrientation);
+      // Chase logic: move towards player using heuristic
+      let bestMove = currentPos;
+      let minDist = getManhattanDistance(currentPos, target);
+
+      for (const m of legalMoves) {
+        const d = getManhattanDistance(m, target);
+        if (d < minDist) {
+          minDist = d;
+          bestMove = m;
+        }
+      }
       
-      if (moveInDir) {
-        return { pos: moveInDir, orientation: currentOrientation };
-      } else {
-        // Wenn blockiert, ändere ggf. die Orientierung zum Spieler
-        const desiredDir = this.getDirectionBetween(currentPos, target);
-        if (desiredDir) return { pos: currentPos, orientation: desiredDir };
-      }
+      const newDir = this.getDirectionBetween(currentPos, bestMove) || currentOrientation;
+      return { pos: bestMove, orientation: newDir };
     }
 
-    // Heuristik: Wähle Zug, der Distanz zum Spieler verringert
+    // Wandering / Random movement if player is NOT seen
+    const wanderRoll = Math.random();
+    if (wanderRoll < 0.3) {
+      return { pos: currentPos, orientation: currentOrientation }; // Stay still
+    }
+
     if (legalMoves.length > 0) {
-      const bestMove = legalMoves.reduce((best, current) => {
-        const dBest = getManhattanDistance(best, target);
-        const dCurrent = getManhattanDistance(current, target);
-        return dCurrent < dBest ? current : best;
-      }, legalMoves[0]);
-
-      if (getManhattanDistance(bestMove, target) < getManhattanDistance(currentPos, target) || Math.random() > 0.7) {
-        const moveDir = this.getDirectionBetween(currentPos, bestMove) || currentOrientation;
-        return { pos: bestMove, orientation: moveDir };
-      }
+      const randomMove = legalMoves[Math.floor(Math.random() * legalMoves.length)];
+      const moveDir = this.getDirectionBetween(currentPos, randomMove) || currentOrientation;
+      return { pos: randomMove, orientation: moveDir };
     }
 
-    // Fallback: Zufällige Orientierung aus erlaubten Richtungen
-    const allowed = this.getAllowedDirections(enemy);
-    return { pos: currentPos, orientation: allowed[Math.floor(Math.random() * allowed.length)] };
+    return { pos: currentPos, orientation: currentOrientation };
   }
 
   static getDirectionBetween(from: Position, to: Position): Direction | null {
@@ -93,16 +106,6 @@ export class ChessAI {
     
     if (Math.abs(dx) > Math.abs(dy)) return dx > 0 ? Direction.E : Direction.W;
     return dy > 0 ? Direction.S : Direction.N;
-  }
-
-  static getAllowedDirections(enemy: Entity): Direction[] {
-    const type = enemy.subType!;
-    switch (type) {
-      case PieceType.ROOK: return [Direction.N, Direction.S, Direction.E, Direction.W];
-      case PieceType.BISHOP: return [Direction.NE, Direction.NW, Direction.SE, Direction.SW];
-      case PieceType.PAWN: return enemy.color === 'WHITE' ? [Direction.N, Direction.NW, Direction.NE] : [Direction.S, Direction.SW, Direction.SE];
-      default: return Object.values(Direction);
-    }
   }
 
   static getLegalMoves(enemy: Entity, size: number, forbidden: Position[] = []): Position[] {
@@ -146,10 +149,8 @@ export class ChessAI {
         break;
       case PieceType.PAWN:
         const moveDir = enemy.color === 'WHITE' ? -1 : 1;
-        // Vorwärts
         const fwd = { x: pos.x, y: pos.y + moveDir };
         if (fwd.y >= 0 && fwd.y < size) moves.push(fwd);
-        // Schlagen (theoretisch legal, KI entscheidet in getNextAction ob sinnvoll)
         const sL = { x: pos.x - 1, y: pos.y + moveDir };
         const sR = { x: pos.x + 1, y: pos.y + moveDir };
         if (sL.x >= 0 && sL.y >= 0 && sL.y < size) moves.push(sL);
@@ -159,34 +160,57 @@ export class ChessAI {
     return moves.filter(m => !isForbidden(m));
   }
 
-  static checkVision(enemy: Entity, target: Position, size: number): boolean {
+  static isPathClear(pos1: Position, pos2: Position, obstacles: Position[]): boolean {
+    const dx = Math.sign(pos2.x - pos1.x);
+    const dy = Math.sign(pos2.y - pos1.y);
+    let curX = pos1.x + dx;
+    let curY = pos1.y + dy;
+
+    while (curX !== pos2.x || curY !== pos2.y) {
+      if (obstacles.some(o => o.x === curX && o.y === curY)) return false;
+      curX += dx;
+      curY += dy;
+    }
+    return true;
+  }
+
+  static checkVision(enemy: Entity, target: Position, size: number, obstacles: Position[] = []): boolean {
     const type = enemy.subType!;
     const pos = enemy.pos;
-    const orientation = enemy.orientation!;
     const dx = target.x - pos.x;
     const dy = target.y - pos.y;
     const absDx = Math.abs(dx);
     const absDy = Math.abs(dy);
 
     if (type === PieceType.KNIGHT) {
-      return getManhattanDistance(pos, target) <= 2 || (absDx <= 2 && absDy <= 2);
+      // Knight sees within Manhattan distance 3
+      return getManhattanDistance(pos, target) <= 3;
     }
 
-    const targetDir = this.getDirectionBetween(pos, target);
-    if (targetDir !== orientation) return false;
-
-    switch (type) {
-      case PieceType.ROOK:
-        return dx === 0 || dy === 0;
-      case PieceType.BISHOP:
-        return absDx === absDy;
-      case PieceType.QUEEN:
-        return dx === 0 || dy === 0 || absDx === absDy;
-      case PieceType.KING:
-      case PieceType.PAWN:
-        return absDx <= 1 && absDy <= 1;
-      default:
-        return false;
+    if (type === PieceType.KING) {
+      // King sees adjacent
+      return absDx <= 1 && absDy <= 1;
     }
+
+    if (type === PieceType.PAWN) {
+      const pawnMoveDir = enemy.color === 'WHITE' ? -1 : 1;
+      // Sees 1 ahead and 1 diagonal attack fields
+      return (dx === 0 && dy === pawnMoveDir) || (absDx === 1 && dy === pawnMoveDir);
+    }
+
+    // Sliding pieces: Rook, Bishop, Queen
+    let isLineMatch = false;
+    if (type === PieceType.ROOK) {
+      isLineMatch = dx === 0 || dy === 0;
+    } else if (type === PieceType.BISHOP) {
+      isLineMatch = absDx === absDy;
+    } else if (type === PieceType.QUEEN) {
+      isLineMatch = dx === 0 || dy === 0 || absDx === absDy;
+    }
+
+    if (!isLineMatch) return false;
+
+    // Check path for obstacles (walls and other enemies)
+    return this.isPathClear(pos, target, obstacles);
   }
 }

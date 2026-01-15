@@ -28,7 +28,7 @@ export type EntityColor = 'WHITE' | 'BLACK';
 
 export type Entity = {
   id: string;
-  type: 'PLAYER' | 'ENEMY' | 'TRAP' | 'COIN' | 'EXTRA_LIFE' | 'EXIT' | 'START' | 'FUEL_ORTHO' | 'FUEL_DIAG' | 'FUEL_KNIGHT';
+  type: 'PLAYER' | 'ENEMY' | 'TRAP' | 'COIN' | 'EXTRA_LIFE' | 'EXIT' | 'START' | 'FUEL_ORTHO' | 'FUEL_DIAG' | 'FUEL_KNIGHT' | 'WALL';
   pos: Position;
   subType?: PieceType;
   color?: EntityColor;
@@ -36,6 +36,7 @@ export type Entity = {
   speed?: number;
   lastMoveTick?: number;
   radius?: number; // For Traps (1-3)
+  canSeePlayer?: boolean; // New property for chase feedback
 };
 
 export type Explosion = {

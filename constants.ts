@@ -17,16 +17,18 @@ export const INITIAL_CONTINGENTS = {
 export const MAX_CONTINGENT = 50;
 export const FUEL_RECHARGE_AMOUNT = 10;
 
-// Standard interval is 1 second (10 ticks * 100ms)
+// Player speed: 10 ticks = 1 second
 export const PLAYER_SPEED = 10; 
 
+// Piece speeds: Lower number = faster (ticks between moves). 
+// 10 ticks is exactly 1 second.
 export const PIECE_SPEEDS: Record<PieceType, number> = {
-  [PieceType.QUEEN]: 7,   // Fast
-  [PieceType.BISHOP]: 8,  // Medium-Fast
-  [PieceType.ROOK]: 8,    // Medium-Fast
-  [PieceType.KNIGHT]: 10, // Standard (1 second)
-  [PieceType.KING]: 10,   // Standard (1 second)
-  [PieceType.PAWN]: 12    // Slightly slower than standard
+  [PieceType.QUEEN]: 10,   // Fast (1.0s) - Capped to 1s/move as per requirement
+  [PieceType.BISHOP]: 12,  // 1.2s
+  [PieceType.ROOK]: 12,    // 1.2s
+  [PieceType.KNIGHT]: 15,  // 1.5s
+  [PieceType.KING]: 15,    // 1.5s
+  [PieceType.PAWN]: 20     // 2.0s
 };
 
 export const COLORS = {
@@ -41,7 +43,8 @@ export const COLORS = {
   ENEMY: 'bg-purple-600',
   FUEL_ORTHO: 'bg-emerald-500',
   FUEL_DIAG: 'bg-sky-500',
-  FUEL_KNIGHT: 'bg-indigo-500'
+  FUEL_KNIGHT: 'bg-indigo-500',
+  WALL: 'bg-slate-700'
 };
 
 export const PIECE_SYMBOLS_BLACK: Record<PieceType, string> = {
