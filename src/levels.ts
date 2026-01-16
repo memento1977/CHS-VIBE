@@ -1,5 +1,6 @@
 
-import { PieceType, Position } from './types';
+import type { Position } from './types';
+import { PieceType } from './types';
 
 export type LevelConfig = {
   level: number;

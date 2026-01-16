@@ -1,5 +1,5 @@
 
-import { Position } from './types';
+import type { Position } from './types';
 
 export const getManhattanDistance = (p1: Position, p2: Position): number => {
   return Math.abs(p1.x - p2.x) + Math.abs(p1.y - p2.y);

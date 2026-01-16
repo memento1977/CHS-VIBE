@@ -1,5 +1,6 @@
 
-import { Position, PieceType, Entity, Direction } from './types';
+import type { Position, Entity } from './types';
+import { PieceType, Direction } from './types';
 import { getManhattanDistance, isSamePos } from './utils';
 
 export type AIResult = {
